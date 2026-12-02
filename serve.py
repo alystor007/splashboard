@@ -296,6 +296,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    def end_headers(self):
+        # Revalidate static pages on every load (pairs with Last-Modified ->
+        # cheap 304s) so a `git pull` actually reaches phone/LAN viewers on
+        # their next refresh instead of the cached copy.
+        p = self.path.split("?", 1)[0]
+        if p == "/" or p.endswith(".html"):
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
+        super().end_headers()
+
     def log_message(self, format, *args):
         pass  # keep the job log quiet
 
