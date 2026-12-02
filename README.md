@@ -4,6 +4,8 @@ Live dashboard for the incoai **splash** engine (`splash serve`) on Apple
 Silicon, plus a **system** section for the host machine. Two self-contained
 pages + one tiny stdlib sidecar. No framework, no build step.
 
+![splashboard — mockup, simulated data](media/mockup.gif)
+
 ## What it shows
 
 ### Engine (from splash `GET /status`, cross-origin, 1 s poll)
