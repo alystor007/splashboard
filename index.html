@@ -120,6 +120,9 @@
 
   /* ── process cards ── */
   .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .cards.hide-cards{display:none}
+  .cards-off{display:none;margin-top:8px;color:var(--red);font-size:13.5px;font-family:var(--mono)}
+  .cards.hide-cards + .cards-off{display:block}
   .empty{color:var(--faint);font-size:13.5px;padding:6px 2px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px 16px;position:relative;overflow:hidden;
     animation:cardin .45s cubic-bezier(.2,.9,.3,1.15)}
@@ -128,7 +131,9 @@
     opacity:0;animation:stripe var(--stripe,1.5s) linear infinite}
   .card.live::before{opacity:.75}
   .card.queued::before{animation-play-state:paused;opacity:.25}
+  .card.out{animation:cardout .45s ease forwards}
   @keyframes cardin{from{opacity:0;transform:scale(.96) translateY(8px)}to{opacity:1;transform:none}}
+  @keyframes cardout{to{opacity:0;transform:scale(.95) translateY(10px)}}
   @keyframes stripe{to{background-position:28px 0}}
   .chead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
   .clabel{font-weight:650;font-size:15px;cursor:pointer;border-radius:6px;padding:0 6px}
@@ -140,8 +145,6 @@
   .phase.queued{background:#1a2027;color:var(--faint)}
   .crate{font-family:var(--mono);font-size:30px;font-weight:600;letter-spacing:-.5px}
   .crate small{font-size:12.5px;color:var(--dim);font-weight:400}
-  .cbar2{height:6px;border-radius:3px;background:#0e1116;border:1px solid var(--line);overflow:hidden;margin-top:9px}
-  .cbar2>i{display:block;height:100%;width:0%;background:var(--acc);transition:width .4s}
   .crow{display:flex;margin-top:11px}
   .crow>div{flex:1}
   .ck{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.9px}
@@ -266,6 +269,7 @@
 
     <h2>processes <span class="sub">(one tile per in-flight request — click a name to rename)</span></h2>
     <div class="cards" id="cards"><div class="empty">no active processes — engine idle</div></div>
+    <div class="cards-off" id="cards-off"></div>
 
     <h2>ledger <span class="sub">(this page)</span></h2>
     <div class="ledger" id="ledger"><span class="empty">nothing yet</span></div>
@@ -327,9 +331,54 @@ function phaseKey(p){
   if(p==="prefill") return "prefill";
   return "queued";
 }
+// Persistent per-request card nodes (created once, updated in place) so the
+// cardin entrance animation runs exactly once per request — never on re-render.
+function cardCreate(rec, r){
+  const cards = $("cards");
+  const emp = cards.querySelector(".empty"); if(emp) emp.remove();
+  const el = document.createElement("div");
+  el.className = "card live " + phaseKey(r.phase);
+  el.innerHTML =
+    '<div class="chead">' +
+      '<span class="clabel" onclick="labelInput('+r.id+')" title="click to rename">'+rec.label+'</span>' +
+      '<span class="rid">#'+r.id+'</span>' +
+      '<span class="phase '+phaseKey(r.phase)+'" data-phase>'+r.phase+'</span>' +
+    '</div>' +
+    '<div class="crate"><span class="crv">–</span> <small>tok/s</small></div>' +
+    '<div class="cbar"><i></i></div>' +
+    '<div class="crow">' +
+      '<div><div class="ck">prompt</div><div class="cv c-p">'+tok(r.prompt_tokens)+'</div></div>' +
+      '<div><div class="ck">gen</div><div class="cv c-g">'+fmt(r.generated_tokens)+' / '+tok(r.max_new_tokens)+'</div></div>' +
+      '<div><div class="ck">age</div><div class="cv c-a">'+secs(r.age_ms)+'</div></div>' +
+    '</div>';
+    cards.appendChild(el);
+  el.dataset.reqid = String(r.id);
+  rec.el = el;
+}
+function cardUpdate(rec, r, rate){
+  const el = rec.el; if(!el) return;
+  const pk = phaseKey(r.phase);
+  el.className = "card live " + pk;                       // node identity kept -> no re-animation
+  const label = el.querySelector(".clabel"); if(label) label.textContent = rec.label;
+  const phase = el.querySelector("[data-phase]");
+  if(phase && phase.textContent !== r.phase){ phase.textContent = r.phase; phase.className = "phase "+pk; }
+  const crv = el.querySelector(".crv");
+  if(crv) crv.textContent = (pk==="decode" && rate!=null) ? rate.toFixed(1) : "–";
+  el.style.setProperty("--stripe", clamp(28/Math.max(1, rate||10), 0.35, 3)+"s");
+  const bar = el.querySelector(".cbar > i");
+  if(bar) bar.style.width = (r.max_new_tokens>0 ? Math.min(100,100*r.generated_tokens/r.max_new_tokens) : 0)+"%";
+  const cv = el.querySelectorAll(".cv");
+  if(cv.length===3){ cv[0].textContent = tok(r.prompt_tokens); cv[1].textContent = fmt(r.generated_tokens)+" / "+tok(r.max_new_tokens); cv[2].textContent = secs(r.age_ms); }
+}
+function cardOut(rec){
+  const el = rec.el; rec.el = null;
+  if(!el) return;
+  el.classList.remove("live"); el.classList.add("out");
+  setTimeout(()=>el.remove(), 480);
+}
 function ensureLabel(id){
   if(!state.labels.has(id)) state.labels.set(id, "S"+state.nextS++);
-  if(!state.seen.has(id)) state.seen.set(id,{label:state.labels.get(id),maxGen:0,firstAgeMs:0,lastAgeMs:0,lastGen:0,finished:false});
+  if(!state.seen.has(id)) state.seen.set(id,{label:state.labels.get(id),maxGen:0,firstAgeMs:0,lastAgeMs:0,lastGen:0,finished:false,el:null});
   return state.seen.get(id);
 }
 function labelInput(id){
@@ -384,6 +433,7 @@ function sample(d){
           state.ledgerFlash = true;
         }
         state.rates.delete(r.id);
+        cardOut(rec);   // fade out the persistent node (no rebuild)
       }
     }
   }
@@ -432,9 +482,12 @@ function render(d){
   if(down){
     $("agg").textContent = "0.0";
     $("peak").textContent = "–";
-    $("cards").innerHTML = '<div class="empty">engine offline — check splash on this Mac</div>';
+    $("cards-off").innerHTML = "engine offline — check splash on this Mac";
+    $("cards").classList.add("hide-cards");   // keep card nodes alive: no cardin replay on return
     return;
   }
+  $("cards-off").innerHTML = "";
+  $("cards").classList.remove("hide-cards");
 
   // hero
   const lastHist = s.hist.length ? s.hist[s.hist.length-1] : 0;
@@ -486,35 +539,24 @@ function render(d){
   if(warns.length){ h.textContent = warns.join(" · "); h.className = "lv warn"; }
   else { h.textContent = "nominal"; h.className = "lv ok"; }
 
-  // cards
+  // cards — persistent nodes: created once per request, updated in place
   const act = d.active_requests||[];
-  if(!act.length){
-    $("cards").innerHTML = '<div class="empty">no active processes — engine idle</div>';
-  } else {
-    const order = {decode:0, prefill:1, queued:2};
-    const sorted = [...act].sort((a,b)=>
-      (order[phaseKey(a.phase)]!=null?order[phaseKey(a.phase)]:3)-(order[phaseKey(b.phase)]!=null?order[phaseKey(b.phase)]:3));
-    $("cards").innerHTML = sorted.map(r=>{
-      const rec = s.seen.get(r.id) || ensureLabel(r.id);
-      const rate = s.rates.get(r.id);
-      const pk = phaseKey(r.phase);
-      const p = r.max_new_tokens>0 ? Math.min(100, 100*r.generated_tokens/r.max_new_tokens) : 0;
-      const stripe = clamp(28/Math.max(1, rate||10), 0.35, 3)+"s";
-      return '<div class="card live '+pk+'" style="--stripe:'+stripe+'">'+
-        '<div class="chead">'+
-          '<span class="clabel" onclick="labelInput('+r.id+')" title="click to rename">'+rec.label+'</span>'+
-          '<span class="rid">#'+r.id+'</span>'+
-          '<span class="phase '+pk+'">'+r.phase+'</span>'+
-        '</div>'+
-        '<div class="crate"><span class="crv">'+(pk==="decode" && rate!=null ? rate.toFixed(1) : "–")+'</span> <small>tok/s</small></div>'+
-        '<div class="cbar2"><i style="width:'+p+'%"></i></div>'+
-        '<div class="crow">'+
-          '<div><div class="ck">prompt</div><div class="cv c-p">'+tok(r.prompt_tokens)+'</div></div>'+
-          '<div><div class="ck">gen</div><div class="cv c-g">'+fmt(r.generated_tokens)+' / '+tok(r.max_new_tokens)+'</div></div>'+
-          '<div><div class="ck">age</div><div class="cv c-a">'+secs(r.age_ms)+'</div></div>'+
-        '</div></div>';
-    }).join("");
+  const cards = $("cards");
+  const order = {decode:0, prefill:1, queued:2};
+  const sorted = [...act].sort((a,b)=>
+    (order[phaseKey(a.phase)]!=null?order[phaseKey(a.phase)]:3)-(order[phaseKey(b.phase)]!=null?order[phaseKey(b.phase)]:3));
+  for(const r of sorted){
+    const rec = s.seen.get(r.id) || ensureLabel(r.id);
+    if(!rec.el) cardCreate(rec, r);
+    cardUpdate(rec, r, s.rates.get(r.id));
   }
+  // reorder only when the live (non-fading) order actually changed —
+  // re-inserting a node would restart its cardin animation
+  const have = [...cards.querySelectorAll(".card:not(.out)")].map(el=>el.dataset.reqid).join(",");
+  if(sorted.map(r=>String(r.id)).join(",") !== have)
+    for(const r of sorted){ const rec = s.seen.get(r.id); if(rec && rec.el) cards.appendChild(rec.el); }
+  if(!act.length && !cards.querySelector(".card"))
+    cards.innerHTML = '<div class="empty">no active processes — engine idle</div>';
 
   // ledger
   renderLedger(s.ledgerFlash);
