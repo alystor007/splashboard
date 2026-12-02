@@ -1,0 +1,545 @@
+<!doctype html>
+<!--
+  MOCKUP — "Direction A: instrument / engine room" concept for splashboard.
+  Fake data only. The real dashboard is index.html — this file is a feel-test.
+  Demo bar at the bottom drives simulated engine states.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>splashboard · instrument mockup</title>
+<style>
+  :root{
+    --bg:#0c0e11; --panel:#12151a; --panel2:#171b21; --line:#20262e;
+    --txt:#dce3ea; --dim:#8b98a5; --faint:#5a6673;
+    --acc:#45d68a; --amb:#f5a524; --red:#f0564a;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,"Segoe UI",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg) radial-gradient(1100px 480px at 50% -12%, #14181e 0%, transparent 60%);
+    color:var(--txt);font:14px/1.45 var(--sans);font-variant-numeric:tabular-nums;
+  }
+  /* ── page-state edge stripe (the frame is the status indicator) ── */
+  .edge{position:fixed;top:0;left:0;right:0;height:3px;z-index:10;background:var(--line);transition:background .6s,box-shadow .6s}
+  body[data-state=idle] .edge{background:rgba(69,214,138,.25)}
+  body[data-state=busy] .edge{background:var(--acc);box-shadow:0 0 12px rgba(69,214,138,.5)}
+  body[data-state=recovering] .edge{background:repeating-linear-gradient(90deg,var(--amb) 0 24px,rgba(245,165,36,.25) 24px 48px);background-size:48px 3px;animation:edgeslide 1.1s linear infinite}
+  body[data-state=down] .edge{background:var(--red);box-shadow:0 0 14px rgba(240,86,74,.55)}
+  @keyframes edgeslide{to{background-position:48px 0}}
+
+  .wrap{max-width:1100px;margin:0 auto;padding:26px 18px 46px}
+  .content{transition:opacity .9s,filter .9s}
+  body[data-state=idle] .content{opacity:.52;filter:saturate(.65) brightness(.92)}
+  body[data-state=down] .content{opacity:.34;filter:saturate(.3) brightness(.72)}
+
+  /* ── header = status strip ── */
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc);display:inline-block;transition:all .5s}
+  body[data-state=idle] .dot{background:var(--faint);box-shadow:none}
+  body[data-state=recovering] .dot{background:var(--amb);box-shadow:0 0 10px var(--amb);animation:segpulse 1s ease-in-out infinite}
+  body[data-state=down] .dot{background:var(--red);box-shadow:0 0 10px var(--red);animation:segpulse 1s ease-in-out infinite}
+  .brand{font-weight:650;font-size:17px;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:13px}
+  .spacer{flex:1}
+  .stateword{font-family:var(--mono);font-size:11px;letter-spacing:2px;font-weight:700;padding:3px 13px;border-radius:20px;border:1px solid var(--line);color:var(--faint);transition:all .5s}
+  body[data-state=busy] .stateword{color:var(--acc);border-color:rgba(69,214,138,.45);box-shadow:0 0 10px rgba(69,214,138,.12)}
+  body[data-state=recovering] .stateword{color:var(--amb);border-color:rgba(245,165,36,.5)}
+  body[data-state=down] .stateword{color:var(--red);border-color:rgba(240,86,74,.5)}
+  .clock{font-family:var(--mono);color:var(--dim);font-size:13px}
+
+  /* shared whisper labels */
+  .k{font-size:10.5px;text-transform:uppercase;letter-spacing:1.5px;color:var(--faint);margin-bottom:10px}
+  h2{font-size:11.5px;text-transform:uppercase;letter-spacing:1.6px;color:var(--faint);margin:24px 0 10px;font-weight:600}
+  h2 .sub{font-weight:400}
+
+  /* ── hero scope ── */
+  .hero{display:grid;grid-template-columns:270px 1fr;gap:18px;align-items:stretch;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;position:relative;overflow:hidden}
+  .hero-num{display:flex;flex-direction:column;justify-content:center}
+  .hero-num .v{font-family:var(--mono);font-size:54px;font-weight:600;line-height:1;letter-spacing:-1.5px;margin-top:8px;transition:text-shadow .8s}
+  .hero-num .v small{font-size:15px;color:var(--dim);letter-spacing:0;font-weight:400}
+  body[data-state=busy] .hero-num .v{text-shadow:0 0 26px rgba(69,214,138,.28)}
+  .hero-num .m{color:var(--faint);font-size:12px;margin-top:12px;font-family:var(--mono)}
+  .hero-num .m b{color:var(--dim);font-weight:600}
+  .scope-wrap{position:relative;min-height:180px;border-radius:8px;background:
+    linear-gradient(180deg,rgba(69,214,138,.03),transparent 40%)}
+  canvas#scope{position:absolute;inset:0;width:100%;height:100%}
+
+  /* ── gauge row ── */
+  .gauges{display:grid;grid-template-columns:1.25fr 1fr 1fr .95fr;gap:10px;margin-top:10px}
+  .gauge{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
+  .v2{font-family:var(--mono);font-size:24px;font-weight:600;line-height:1.1}
+  .v2 small{font-size:12.5px;color:var(--dim);font-weight:400}
+  .m{font-size:12px;color:var(--faint);margin-top:7px;font-family:var(--mono)}
+
+  .lanes-row{display:flex;gap:6px}
+  .seg{flex:1;height:36px;border-radius:6px;background:#0e1116;border:1px solid var(--line);transition:all .45s}
+  .seg.on{background:linear-gradient(180deg,rgba(69,214,138,.95),rgba(69,214,138,.5));border-color:var(--acc);
+    box-shadow:0 0 14px rgba(69,214,138,.35),inset 0 0 12px rgba(69,214,138,.25)}
+  .seg.pre{background:rgba(245,165,36,.22);border-color:rgba(245,165,36,.55);animation:segpulse 1s ease-in-out infinite}
+  @keyframes segpulse{50%{opacity:.45}}
+  .qline{margin-top:9px;font-size:12px;color:var(--faint);font-family:var(--mono)}
+  .warn{color:var(--amb)} .badtxt{color:var(--red)} .ok{color:var(--acc)}
+
+  .tank{height:36px;border-radius:6px;background:#0e1116;border:1px solid var(--line);overflow:hidden;position:relative;transition:border-color .6s,box-shadow .6s}
+  .tank>i{position:absolute;top:0;bottom:0;left:0;width:0%;background:linear-gradient(90deg,rgba(69,214,138,.35),rgba(69,214,138,.8));transition:width .5s,background .6s}
+  .tank>i::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.16) 50%,transparent 70%);background-size:200% 100%;animation:shimmer 2.8s linear infinite}
+  @keyframes shimmer{from{background-position:150% 0}to{background-position:-50% 0}}
+  .tank.hot{border-color:rgba(245,165,36,.55);box-shadow:0 0 12px rgba(245,165,36,.18)}
+  .tank.hot>i{background:linear-gradient(90deg,rgba(245,165,36,.4),rgba(245,165,36,.9))}
+  .tank.crit>i{background:linear-gradient(90deg,rgba(240,86,74,.45),rgba(240,86,74,.95))}
+  .tankval{display:flex;justify-content:space-between;margin-top:8px;font-family:var(--mono);font-size:12px;color:var(--dim)}
+
+  .latline{display:flex;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px dashed var(--line)}
+  .latline:last-of-type{border-bottom:none}
+  .latline .lk{font-size:10.5px;letter-spacing:1px;color:var(--faint);text-transform:uppercase}
+  .latline .lv{font-family:var(--mono);font-size:15px}
+  .latline .lv95{font-size:11px;color:var(--faint)}
+
+  /* ── process cards ── */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .empty{color:var(--faint);font-size:13.5px;padding:6px 2px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px 16px;position:relative;overflow:hidden;
+    animation:cardin .45s cubic-bezier(.2,.9,.3,1.15)}
+  .card::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;
+    background:repeating-linear-gradient(90deg,var(--acc) 0 14px,transparent 14px 28px);background-size:28px 2px;
+    opacity:0;animation:stripe var(--stripe,1.5s) linear infinite}
+  .card.live::before{opacity:.75}
+  .card.queued::before{animation-play-state:paused;opacity:.25}
+  .card.out{animation:cardout .45s ease forwards}
+  @keyframes cardin{from{opacity:0;transform:scale(.96) translateY(8px)}to{opacity:1;transform:none}}
+  @keyframes cardout{to{opacity:0;transform:scale(.95) translateY(10px)}}
+  @keyframes stripe{to{background-position:28px 0}}
+  .chead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .clabel{font-weight:650;font-size:15px}
+  .rid{color:var(--faint);font-family:var(--mono);font-size:12px}
+  .phase{margin-left:auto;font-size:10.5px;font-weight:600;letter-spacing:.8px;border-radius:20px;padding:2px 10px;font-family:var(--mono)}
+  .phase.decode{background:rgba(69,214,138,.13);color:var(--acc)}
+  .phase.prefill{background:rgba(245,165,36,.14);color:var(--amb);animation:segpulse 1s ease-in-out infinite}
+  .phase.queued{background:#1a2027;color:var(--faint)}
+  .crate{font-family:var(--mono);font-size:30px;font-weight:600;letter-spacing:-.5px}
+  .crate small{font-size:12.5px;color:var(--dim);font-weight:400}
+  .cbar{height:6px;border-radius:3px;background:#0e1116;border:1px solid var(--line);overflow:hidden;margin-top:9px}
+  .cbar>i{display:block;height:100%;width:0%;background:var(--acc);transition:width .4s}
+  .crow{display:flex;margin-top:11px}
+  .crow>div{flex:1}
+  .ck{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.9px}
+  .cv{font-family:var(--mono);font-size:13.5px;margin-top:2px}
+
+  /* ── ledger ── */
+  .ledger{display:flex;flex-wrap:wrap;gap:6px}
+  .led{font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 11px;color:var(--dim)}
+  .led b{color:var(--txt);font-weight:600}
+  .led i.fail{color:var(--red);font-style:normal;font-weight:700}
+  .led.flash{animation:ledflash 1.1s ease}
+  @keyframes ledflash{0%{background:rgba(69,214,138,.28);border-color:rgba(69,214,138,.5)}100%{background:var(--panel2)}}
+
+  /* ── engine details ── */
+  details{margin-top:24px}
+  summary{cursor:pointer;color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:1.6px;user-select:none}
+  summary:hover{color:var(--txt)}
+  .eng{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:12px}
+  .eng>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .ek{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.9px}
+  .ev{font-family:var(--mono);font-size:13.5px;margin-top:3px}
+
+  /* ── demo bar ── */
+  .demo{margin-top:28px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:16px}
+  .demo-tag{font-size:10.5px;letter-spacing:1.4px;color:var(--amb);text-transform:uppercase;margin-right:8px;font-weight:600}
+  .demo button{background:var(--panel2);border:1px solid var(--line);color:var(--dim);font:12px var(--mono);border-radius:20px;padding:5px 15px;cursor:pointer;transition:all .2s}
+  .demo button:hover{color:var(--txt);border-color:var(--faint)}
+  .demo button.on{color:#0b0d10;background:var(--acc);border-color:var(--acc);font-weight:700}
+
+  @media(max-width:880px){
+    .gauges{grid-template-columns:1fr 1fr}
+    .hero{grid-template-columns:1fr}
+    .hero-num{order:2}
+    .scope-wrap{min-height:140px}
+    .hero-num .v{font-size:44px}
+  }
+</style>
+</head>
+<body data-state="idle">
+<div class="edge"></div>
+<div class="wrap">
+  <header>
+    <span class="dot" id="dot"></span>
+    <span class="brand">splashboard</span>
+    <span class="sub">Qwen3.8-27B Q6 · M5 Max · 64 GB</span>
+    <span class="spacer"></span>
+    <span class="stateword" id="stateword">IDLE</span>
+    <span class="sub" id="up">– up</span>
+    <span class="clock" id="clock">–</span>
+  </header>
+
+  <div class="content">
+    <section class="hero">
+      <div class="hero-num">
+        <div class="k">decode · aggregate</div>
+        <div class="v"><span id="agg">0.0</span> <small>tok/s</small></div>
+        <div class="m">peak <b id="peak">–</b> · 60 s window</div>
+      </div>
+      <div class="scope-wrap"><canvas id="scope"></canvas></div>
+    </section>
+
+    <section class="gauges">
+      <div class="gauge">
+        <div class="k">lanes · queue</div>
+        <div class="lanes-row" id="lanes"></div>
+        <div class="qline" id="qline">idle</div>
+      </div>
+      <div class="gauge">
+        <div class="k">kv cache</div>
+        <div class="tank" id="kvtank"><i id="kvfill"></i></div>
+        <div class="tankval"><span id="kvtxt">–</span><span id="kvpct"></span></div>
+      </div>
+      <div class="gauge">
+        <div class="k">metal memory</div>
+        <div class="tank" id="memtank"><i id="memfill"></i></div>
+        <div class="tankval"><span id="memtxt">–</span><span id="mempct"></span></div>
+      </div>
+      <div class="gauge">
+        <div class="k">latency</div>
+        <div class="latline"><span class="lk">ttft p50</span><span class="lv" id="ttft">–</span><span class="lv95" id="ttft95"></span></div>
+        <div class="latline"><span class="lk">itl p50</span><span class="lv" id="itl">–</span><span class="lv95" id="itl95"></span></div>
+        <div class="latline"><span class="lk">health</span><span class="lv ok" id="health">nominal</span></div>
+      </div>
+    </section>
+
+    <h2>processes <span class="sub">(one tile per in-flight request)</span></h2>
+    <div class="cards" id="cards"><div class="empty" id="cards-empty">no active processes — engine idle</div></div>
+
+    <h2>ledger <span class="sub">(this page)</span></h2>
+    <div class="ledger" id="ledger"><span class="empty">nothing yet</span></div>
+
+    <details>
+      <summary>engine</summary>
+      <div class="eng" id="eng"></div>
+    </details>
+  </div>
+
+  <div class="demo">
+    <span class="demo-tag">mockup · simulated data</span>
+    <button data-s="idle" class="on">idle</button>
+    <button data-s="single">1 session</button>
+    <button data-s="duo">2 sessions</button>
+    <button data-s="trio">3 + queue</button>
+    <button data-s="recovering">recovering</button>
+    <button data-s="down">engine down</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt = n => n==null ? "–" : Math.round(n).toLocaleString("en-US");
+const secs = ms => ms==null ? "–" : ((ms<10000 ? (ms/1000).toFixed(1) : (ms/1000).toFixed(0))+"s");
+const G = v => (v==null ? "–" : v.toFixed(1));
+const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+const rand = (a,b) => a+Math.random()*(b-a);
+
+const ACC="#45d68a", AMB="#f5a524", RED="#f0564a";
+const NAMES=["hermes","codex","comfyui","voice","search"];
+
+const SCEN = {
+  idle:       {active:0, queue:0},
+  single:     {active:1, queue:0},
+  duo:        {active:2, queue:0},
+  trio:       {active:3, queue:2},
+  recovering: {active:2, queue:1},
+  down:       {active:0, queue:0},
+};
+
+const S = {
+  scenario:"idle", bs:"idle",
+  startAt: Date.now() - (4*3600+12*60)*1000,
+  agg:0, aggShown:0, peak:0,
+  hist:[], histCap:600,          // 10 Hz → 60 s window
+  kvG:0.3, kvCapG:8.5,
+  memG:24.6, memCapG:48,
+  lanes:4,
+  reqs:new Map(), nextId:1, ledger:[],
+  submitted:14, completed:11, failed:1, cancelled:0,
+  ttft:180, itl:26,
+};
+
+/* ── process cards ── */
+function spawnReq(){
+  const id = S.nextId++;
+  const r = {
+    id, label: NAMES[(id-1)%NAMES.length],
+    phase:"queued", phaseT:0, bornAt:Date.now(),
+    prompt:Math.round(rand(200,6000)),
+    gen:0, maxNew:Math.round(rand(400,2400)),
+    rate:rand(26,46), rateShown:0, decodeT:0, dur:rand(14,35),
+    el:null,
+  };
+  S.reqs.set(id,r);
+  S.submitted++;
+  const emp = $("cards-empty"); if(emp) emp.remove();
+  const el = document.createElement("div");
+  el.className = "card live queued";
+  el.innerHTML =
+    '<div class="chead">' +
+      '<span class="clabel">'+r.label+'</span>' +
+      '<span class="rid">#'+r.id+'</span>' +
+      '<span class="phase queued" data-phase>queued</span>' +
+    '</div>' +
+    '<div class="crate"><span class="crv">–</span> <small>tok/s</small></div>' +
+    '<div class="cbar"><i></i></div>' +
+    '<div class="crow">' +
+      '<div><div class="ck">prompt</div><div class="cv c-p">'+fmt(r.prompt)+'</div></div>' +
+      '<div><div class="ck">gen</div><div class="cv c-g">0</div></div>' +
+      '<div><div class="ck">age</div><div class="cv c-a">0s</div></div>' +
+    '</div>';
+  $("cards").appendChild(el);
+  r.el = el;
+}
+function cardOut(r, failed){
+  S.reqs.delete(r.id);
+  if(failed) S.failed++; else S.completed++;
+  const dt = (Date.now()-r.bornAt)/1000;
+  S.ledger.unshift({label:r.label, gen:r.gen, avg: dt>0.5 ? r.gen/dt : null, failed:!!failed});
+  S.ledger = S.ledger.slice(0,12);
+  renderLedger(true);
+  if(r.el){
+    r.el.classList.remove("live");
+    r.el.classList.add("out");
+    const el = r.el; r.el = null;
+    setTimeout(()=>el.remove(), 480);
+  }
+  if(S.reqs.size===0){
+    const cards=$("cards");
+    if(!cards.querySelector(".card"))
+      cards.innerHTML = '<div class="empty" id="cards-empty">no active processes — engine idle</div>';
+  }
+}
+function renderLedger(flash){
+  const el = $("ledger");
+  if(!S.ledger.length){ el.innerHTML = '<span class="empty">nothing yet</span>'; return; }
+  el.innerHTML = S.ledger.map((l,i) =>
+    '<span class="led'+(i===0&&flash?' flash':'')+'"><b>'+l.label+'</b>' +
+    (l.failed ? ' <i class="fail">fail</i>'
+              : ' · '+fmt(l.gen)+' tok · '+(l.avg?l.avg.toFixed(1):"–")+' tok/s') +
+    '</span>').join("");
+}
+
+/* ── simulation tick (10 Hz) ── */
+let lastTick = performance.now();
+function simTick(){
+  const now = performance.now(), dt = Math.min(0.5,(now-lastTick)/1000); lastTick = now;
+  const sc = SCEN[S.scenario];
+  const down = S.scenario==="down", recov = S.scenario==="recovering";
+
+  // population management
+  let total = S.reqs.size;
+  const target = sc.active + sc.queue;
+  if(!down && total < target && Math.random()<0.55) spawnReq();
+  if(!down && total > target){
+    const extra = [...S.reqs.values()].sort((a,b)=>a.bornAt-b.bornAt).find(r=>r.phase==="queued")
+      || [...S.reqs.values()].sort((a,b)=>a.bornAt-b.bornAt)[0];
+    if(extra) cardOut(extra, false);
+  }
+
+  // phase machine
+  for(const r of [...S.reqs.values()]){
+    r.phaseT += dt;
+    if(r.phase==="queued" && r.phaseT>rand(0.5,1.5)){ r.phase="prefill"; r.phaseT=0; }
+    else if(r.phase==="prefill" && r.phaseT>rand(0.9,2.2)){ r.phase="decode"; r.phaseT=0; }
+    else if(r.phase==="decode"){
+      r.decodeT += dt;
+      let inst = r.rate*rand(0.85,1.15);
+      if(recov) inst *= (Math.random()<0.35 ? 0 : 1);
+      r.rateShown = inst;
+      r.gen = Math.min(r.maxNew, r.gen + inst*dt);
+      if(r.gen>=r.maxNew || r.decodeT>r.dur) cardOut(r, false);
+    }
+  }
+
+  // aggregate + memory drift
+  let decN=0, preN=0, queuedN=0, qOld=0, aggTarget=0;
+  for(const r of S.reqs.values()){
+    if(r.phase==="decode"){ decN++; aggTarget += r.rateShown||r.rate; }
+    else if(r.phase==="prefill"){ preN++; aggTarget += 4; }
+    else { queuedN++; qOld = Math.max(qOld, r.phaseT*1000); }
+  }
+  if(down) aggTarget = 0;
+  S.agg = S.agg*0.7 + aggTarget*0.3;
+  S.aggShown = S.aggShown*0.82 + S.agg*0.18;
+  if(S.aggShown > S.peak) S.peak = S.aggShown;
+  S.hist.push(S.aggShown); if(S.hist.length>S.histCap) S.hist.shift();
+
+  const kvTarget = 0.3 + decN*2.2 + preN*0.5;
+  S.kvG += (kvTarget - S.kvG)*Math.min(1, dt*0.9);
+  S.memG = 24.6 + (decN+preN)*0.34 + rand(-0.02,0.02);
+
+  const load = decN+preN;
+  const tTtft = 140 + load*90 + (recov?500:0) + rand(-15,15);
+  const tItl  = 24 + load*2.2 + (recov?40:0) + rand(-1.5,1.5);
+  S.ttft += (tTtft-S.ttft)*Math.min(1,dt*2);
+  S.itl  += (tItl -S.itl )*Math.min(1,dt*2);
+
+  render(down, recov, decN, preN, queuedN, qOld);
+}
+
+/* ── render ── */
+function render(down, recov, decN, preN, queuedN, qOld){
+  const total = S.reqs.size;
+  const bs = down ? "down" : recov ? "recovering" : total>0 ? "busy" : "idle";
+  if(bs !== S.bs){ S.bs = bs; document.body.dataset.state = bs; }
+  const sw = $("stateword");
+  sw.textContent = bs==="down" ? "OFFLINE" : bs==="recovering" ? "RECOVERING" : bs==="busy" ? "BUSY · "+total : "IDLE";
+
+  const up = Date.now()-S.startAt;
+  $("up").textContent = Math.floor(up/3600000)+"h "+Math.floor((up%3600000)/60000)+"m up";
+  $("clock").textContent = new Date().toLocaleTimeString();
+
+  $("agg").textContent = (down?0:S.aggShown).toFixed(1);
+  $("peak").textContent = S.peak>0.5 ? S.peak.toFixed(1)+" tok/s" : "–";
+
+  // lanes
+  let segs="";
+  for(let i=0;i<S.lanes;i++){
+    const cls = i<decN ? "seg on" : (i<decN+preN ? "seg pre" : "seg");
+    segs += '<i class="'+cls+'"></i>';
+  }
+  $("lanes").innerHTML = segs;
+  $("qline").innerHTML = queuedN>0
+    ? '<span class="warn">'+queuedN+' waiting</span> · oldest '+(qOld/1000).toFixed(1)+"s"
+    : (total>0 ? "all lanes clear" : "idle");
+
+  // tanks
+  const kvPct = 100*S.kvG/S.kvCapG;
+  $("kvfill").style.width = clamp(kvPct,0,100)+"%";
+  $("kvtank").className = "tank"+(kvPct>=80?" hot":"");
+  $("kvtxt").textContent = G(S.kvG)+" / "+G(S.kvCapG)+" G";
+  $("kvpct").textContent = kvPct.toFixed(0)+"%";
+  const memPct = 100*S.memG/S.memCapG;
+  $("memfill").style.width = clamp(memPct,0,100)+"%";
+  $("memtank").className = "tank"+(memPct>=90?" hot":"");
+  $("memtxt").textContent = G(S.memG)+" / "+G(S.memCapG)+" G";
+  $("mempct").textContent = memPct.toFixed(0)+"%";
+
+  // latency
+  $("ttft").textContent = secs(S.ttft);
+  $("ttft95").textContent = "p95 "+secs(S.ttft*2.2);
+  $("itl").textContent = S.itl.toFixed(0)+"ms";
+  $("itl95").textContent = "p95 "+(S.itl*1.5).toFixed(0)+"ms";
+  const h = $("health");
+  if(down){ h.textContent="offline"; h.className="lv badtxt"; }
+  else if(recov){ h.textContent="recovering"; h.className="lv warn"; }
+  else { h.textContent="nominal"; h.className="lv ok"; }
+
+  // cards
+  for(const r of S.reqs.values()){
+    const el = r.el; if(!el) continue;
+    el.className = "card live "+r.phase;
+    const ph = el.querySelector("[data-phase]");
+    ph.textContent = r.phase; ph.className = "phase "+r.phase;
+    el.querySelector(".crv").textContent = r.phase==="decode" ? (r.rateShown||0).toFixed(1) : "–";
+    el.querySelector(".cbar>i").style.width = (100*r.gen/r.maxNew)+"%";
+    el.style.setProperty("--stripe", clamp(28/Math.max(1,r.rateShown||r.rate), 0.35, 3)+"s");
+    el.querySelector(".c-g").textContent = fmt(r.gen)+" / "+fmt(r.maxNew);
+    el.querySelector(".c-a").textContent = secs((Date.now()-r.bornAt));
+  }
+
+  // engine details
+  const e = (k,v) => '<div><div class="ek">'+k+'</div><div class="ev">'+v+'</div></div>';
+  $("eng").innerHTML =
+    e("requests", fmt(S.submitted)+" in · "+fmt(S.completed)+" ok · <span class='"+(S.failed?"badtxt":"")+"'>"+fmt(S.failed)+" fail</span>") +
+    e("kv cap", G(S.kvCapG)+" G · 750k tok") +
+    e("draft accept", (71+Math.round(rand(-2,3)))+"%") +
+    e("mem cap", G(S.memCapG)+" G hard") +
+    e("disk cache", "12.4 / 32 G") +
+    e("lanes configured", S.lanes+" · queue 32") +
+    e("transport", down ? '<span class="badtxt">1 restart · dead</span>' : "0 restarts");
+}
+
+/* ── scope (rAF, smooth) ── */
+function drawScope(){
+  const c = $("scope");
+  const dpr = window.devicePixelRatio||1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if(w===0) return;
+  if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){ c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+
+  const WIN = 60; // seconds
+  const baseY = h-16;
+  // grid
+  ctx.strokeStyle = "rgba(139,152,165,.10)";
+  ctx.lineWidth = 1;
+  for(let s=0;s<=WIN;s+=5){
+    const x = w - s*(w/WIN);
+    ctx.beginPath(); ctx.moveTo(x,6); ctx.lineTo(x,baseY); ctx.stroke();
+  }
+  const max = Math.max(20, S.peak*1.08);
+  for(const f of [0.25,0.5,0.75]){
+    const y = baseY - f*(baseY-14);
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+  }
+  const Y = v => baseY - clamp(v/max,0,1)*(baseY-14);
+
+  // peak line
+  if(S.peak>0.5){
+    ctx.setLineDash([3,5]);
+    ctx.strokeStyle = "rgba(139,152,165,.35)";
+    ctx.beginPath(); ctx.moveTo(0,Y(S.peak)); ctx.lineTo(w,Y(S.peak)); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const n = S.hist.length;
+  const color = S.bs==="down" ? "rgba(240,86,74,.75)" : ACC;
+  if(n>=2){
+    const dx = w/(S.histCap-1);
+    ctx.beginPath();
+    for(let i=0;i<n;i++){
+      const x = w-(n-1-i)*dx, y = Y(S.hist[i]);
+      i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.shadowColor = (S.bs==="busy" ? "rgba(69,214,138,.8)" : "transparent");
+    ctx.shadowBlur = S.bs==="busy" ? 9 : 0;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // fill
+    ctx.lineTo(w-(0)*dx, baseY); ctx.lineTo(w-(n-1)*dx, baseY); ctx.closePath();
+    ctx.fillStyle = S.bs==="down" ? "rgba(240,86,74,.07)" : "rgba(69,214,138,.10)";
+    ctx.fill();
+    // head dot
+    const hx = w, hy = Y(S.hist[n-1]);
+    ctx.beginPath(); ctx.arc(hx-2,hy,2.4,0,7); ctx.fillStyle = color; ctx.fill();
+  } else if(S.bs!=="down"){
+    // idle: breathing dot on the baseline
+    const t = performance.now()/1000;
+    ctx.beginPath();
+    ctx.arc(w-10, baseY, 2.6+Math.sin(t*2.2)*1.1, 0, 7);
+    ctx.fillStyle = "rgba(69,214,138,.55)";
+    ctx.fill();
+  }
+}
+
+/* ── demo bar ── */
+function setScenario(name){
+  S.scenario = name;
+  document.querySelectorAll(".demo button").forEach(b=>b.classList.toggle("on", b.dataset.s===name));
+  if(name==="down"){
+    for(const r of [...S.reqs.values()]) cardOut(r, true);
+  }
+}
+document.querySelectorAll(".demo button").forEach(b =>
+  b.addEventListener("click", ()=>setScenario(b.dataset.s)));
+
+/* ── go ── */
+setInterval(simTick, 100);
+(function frame(){ drawScope(); requestAnimationFrame(frame); })();
+</script>
+</body>
+</html>
