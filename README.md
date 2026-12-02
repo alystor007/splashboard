@@ -77,3 +77,31 @@ All from `GET /status` (schema_version 8): `active_requests[]`
 `draft_acceptance_rate`), `admission`, `scheduler`, `cache.token_hit_rate`,
 `memory_actual`, `memory_pressure`, `thermal_state`, `transport`,
 `instance`.
+
+## Logo + favicon
+
+`logo/` holds the oscilloscope-pulse mark (the "engine fires" metaphor):
+`logo.svg` is the source, `logo/generate.py` the parametric generator
+(edit the constants at the top, re-run to re-emit + regenerate the data URI
+in `logo/icon-uri.txt`). The favicon is inlined as a `data:` URI in both
+`index.html` and `mockup.html` so the page stays a single file with zero
+external asset requests.
+
+`mockup.html` is the "Direction A — instrument / engine room" redesign
+concept (fake data + a demo bar to drive the states). It is NOT the live
+dashboard — `index.html` is.
+
+## Checks (no browser needed)
+
+`check/` is the headless verification suite — it proves logic, not pixels.
+After any edit, run from `check/`:
+
+```sh
+cd check && npm install          # once; pulls @napi-rs/canvas
+node index-smoke.js              # live-dashboard logic (fetch math, cards, ledger)
+node mockup-smoke.js             # mockup sim (spawn/drain, states, ledger)
+node raster.mjs && node small.mjs  # re-render logo contact sheets (sheet.png, small-zoom.png)
+```
+
+The raster step re-pulls the real geometry from `logo/generate.py`, so it
+double-checks the mark at 16/32/64px after any logo edit.
