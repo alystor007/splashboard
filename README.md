@@ -63,6 +63,26 @@ cross-origin `/status` fetch — see below).
 `http://127.0.0.1:8123/?engine=127.0.0.1:8001` — or edit `engineBase()` in
 `index.html` (one place).
 
+### If splash runs with an API key
+splash's `--api-key` keys **every route but the chat page, `/health` and
+`/ready`** — including `/status`. The engine section reads `/status`
+cross-origin with no auth header, so with a key set it degrades to "engine
+offline" (the system section is unaffected).
+
+Do not put the key in `index.html`: a browser fetch would have to carry it
+as a header, and anyone who opens the dashboard can read it from page source
+or the network tab. Two ways to make it work:
+
+- **Sidecar proxy (recommended):** `serve.py` fetches
+  `http://127.0.0.1:8000/status` server-side with `Authorization: Bearer <key>`
+  and exposes it same-origin as `/status`; point `engineBase()` in `index.html`
+  at the page's own origin. The key lives in the LaunchAgent's
+  `EnvironmentVariables` and never reaches the browser.
+- **Inline (trusted loopback/LAN only):** add the key to the `/status` fetch
+  in `index.html` (`headers: { Authorization: "***" + KEY }`).
+  It works, but the key is visible to anyone who can open the page — treat
+  the dashboard as unauthenticated for that key.
+
 ### Reach it from another machine on the LAN
 The page derives the engine host from its own address, so open
 `http://<mac-ip>:8123` and it fetches `http://<mac-ip>:8000/status`
