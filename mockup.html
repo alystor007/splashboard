@@ -149,6 +149,25 @@
   .ek{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.9px}
   .ev{font-family:var(--mono);font-size:13.5px;margin-top:3px}
 
+  /* ── system (host) ── */
+  .sys{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px;margin-top:10px}
+  .sys .gauge{padding:13px 15px}
+  .coregrid{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;margin-top:10px}
+  .coregrid i{height:16px;border-radius:3px;background:#0e1116;border:1px solid var(--line);transition:background .5s,border-color .5s}
+  .coregrid i.t-s{border-color:#262e38}
+  .coregrid i.t-s.on{border-color:rgba(69,214,138,.4)}
+  .bwline{display:flex;align-items:flex-end;gap:6px;height:38px;margin-top:10px}
+  .bwline .bar{width:14px;border-radius:3px;background:linear-gradient(180deg,rgba(69,214,138,.9),rgba(69,214,138,.45));transition:height .5s}
+  .bwline .bar.wr{background:linear-gradient(180deg,rgba(139,152,165,.7),rgba(139,152,165,.3))}
+  .bwline .blab{font-size:10px;color:var(--faint);font-family:var(--mono)}
+  .split{display:flex;gap:14px;margin-top:10px;font-size:12px;font-family:var(--mono);color:var(--dim)}
+  .split .dotsep{width:7px;height:7px;border-radius:50%;background:var(--acc);display:inline-block;margin-right:5px;vertical-align:1px;box-shadow:0 0 6px rgba(69,214,138,.5)}
+  .split .dotsep.gray{background:var(--faint);box-shadow:none}
+  .therm{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-top:10px}
+  .therm>div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
+  .therm .tv{font-family:var(--mono);font-size:17px;font-weight:600;margin-top:2px}
+  .therm .tm{font-size:10.5px;color:var(--faint);font-family:var(--mono);margin-top:3px}
+
   /* ── demo bar ── */
   .demo{margin-top:28px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:16px}
   .demo-tag{font-size:10.5px;letter-spacing:1.4px;color:var(--amb);text-transform:uppercase;margin-right:8px;font-weight:600}
@@ -211,6 +230,51 @@
         <div class="latline"><span class="lk">health</span><span class="lv ok" id="health">nominal</span></div>
       </div>
     </section>
+
+    <h2>system <span class="sub">(host · M5 Max — what the machine is doing under the engine)</span></h2>
+    <div class="sys">
+      <div class="gauge">
+        <div class="k">gpu</div>
+        <div class="v2"><span id="sys-gpu">–</span> <small>%</small></div>
+        <div class="m"><span id="sys-gpumhz">–</span> MHz · <span id="sys-gpuw">–</span> W</div>
+        <div class="cbar"><i id="sys-gpubar"></i></div>
+      </div>
+      <div class="gauge">
+        <div class="k">cpu · 18 cores</div>
+        <div class="v2"><span id="sys-cpu">–</span> <small>%</small></div>
+        <div class="m">P <span id="sys-cpup">–</span>% · S <span id="sys-cpus">–</span>%</div>
+        <div class="coregrid" id="sys-cores"></div>
+      </div>
+      <div class="gauge">
+        <div class="k">ram · 64 G</div>
+        <div class="tank" id="sys-memtank"><i id="sys-memfill"></i></div>
+        <div class="tankval"><span id="sys-memtxt">–</span><span id="sys-mempct"></span></div>
+        <div class="m" id="sys-swap">–</div>
+      </div>
+      <div class="gauge">
+        <div class="k">mem bandwidth</div>
+        <div class="v2"><span id="sys-bw">–</span> <small>GB/s</small></div>
+        <div class="bwline">
+          <span class="bar" id="sys-bwr" style="height:20%"></span><span class="blab">rd</span>
+          <span class="bar wr" id="sys-bww" style="height:20%"></span><span class="blab">wr</span>
+        </div>
+        <div class="m" id="sys-bwdetail">–</div>
+      </div>
+      <div class="gauge">
+        <div class="k">power</div>
+        <div class="v2"><span id="sys-pow">–</span> <small>W</small></div>
+        <div class="split">
+          <span><span class="dotsep"></span>gpu <b id="sys-powgpu">–</b></span>
+          <span><span class="dotsep gray"></span>cpu <b id="sys-powcpu">–</b></span>
+          <span><span class="dotsep gray"></span>dram <b id="sys-powdram">–</b></span>
+        </div>
+        <div class="m" id="sys-ane">ANE idle</div>
+      </div>
+    </div>
+    <details class="thermwrap" style="margin-top:14px">
+      <summary>thermals &amp; fans</summary>
+      <div class="therm" id="sys-therm"></div>
+    </details>
 
     <h2>processes <span class="sub">(one tile per in-flight request)</span></h2>
     <div class="cards" id="cards"><div class="empty" id="cards-empty">no active processes — engine idle</div></div>
@@ -330,6 +394,111 @@ function renderLedger(flash){
     '</span>').join("");
 }
 
+/* ── system (host) sim — baselines are the real 2026-12-02 19:24 mactop snapshot ── */
+const SYS0 = {
+  gpu:99.85, gpuMHz:1619, gpuW:94.7,
+  cpu:2.4,  pAct:66.3, sAct:1.3,
+  cores:[14.8,9.4,5.7,5.3,2.9,1.2,0,0,0,0,0,0,1.2,1.6,0,0.4,0,0],
+  memUsed:61.30, memTotal:68.72, swapUsed:13.42, swapTotal:13.96, pressure:27.5,
+  bwR:66.6, bwW:15.8,
+  pow:159.1, powGpu:94.7, powCpu:1.6, powDram:3.2,
+  aneAct:40.4, aneBW:37.9,
+  tempDie:79.3, tempDieMax:94.7, tempGpu:79.2, tempGpuMax:87.3,
+  fan:2144, fanMax:3625,
+  memTemp:59.1,
+};
+const SYS = {
+  gpu:2, gpuMHz:400, gpuW:4,
+  cpu:1.6, pAct:4, sAct:0.6, cores:SYS0.cores.map(v=>v*0.25),
+  memUsed:38.9, swapUsed:13.42, pressure:22.1,
+  bwR:2.1, bwW:0.8,
+  pow:58, powGpu:4, powCpu:1.6, powDram:2.1,
+  aneAct:40.4, aneBW:37.9,           // ANE exclave: idle-time baseline (real snapshot)
+  tempDie:58, tempGpu:52, fan:1660,
+};
+const SYS_TARGET = {
+  idle:       {gpu:2,   cpu:1.4, bwR:1.8,  bwW:0.6,  pow:56,  gpuW:4,   gpuMHz:400,  pAct:4,   sAct:0.5, die:58,  gpuT:52,  fan:1655, mem:38.9, press:22.1},
+  low:        {gpu:45,  cpu:2.8, bwR:31,   bwW:4.2,  pow:96,  gpuW:52,  gpuMHz:1150, pAct:24,  sAct:1.1, die:64,  gpuT:61,  fan:1750, mem:44.5, press:24.6},
+  high:       {gpu:99.85,cpu:2.6, bwR:107,  bwW:5.1,  pow:171, gpuW:110, gpuMHz:1620, pAct:68,  sAct:0.9, die:77,  gpuT:77,  fan:2144, mem:61.3, press:27.5},  // = real 19:24 snapshot
+  recovering: {gpu:61,  cpu:4.2, bwR:58,   bwW:7.5,  pow:118, gpuW:74,  gpuMHz:1380, pAct:41,  sAct:2.2, die:70,  gpuT:68,  fan:1900, mem:52.0, press:25.8},
+  down:       {gpu:1,   cpu:1.1, bwR:1.2,  bwW:0.4,  pow:52,  gpuW:2,   gpuMHz:320,  pAct:2,   sAct:0.3, die:55,  gpuT:49,  fan:1500, mem:36.4, press:21.3},
+};
+function sysScenarioName(decN, preN, down, recov){
+  if(down) return "down";
+  if(recov) return "recovering";
+  const load = decN + preN;
+  if(load === 0) return "idle";
+  if(load === 1) return "low";
+  return "high";
+}
+function simSystem(decN, preN, down, recov){
+  const t = SYS_TARGET[sysScenarioName(decN, preN, down, recov)];
+  const k = 0.06; // per 100ms tick → settles in ~1-2 s
+  SYS.gpu   += (t.gpu   - SYS.gpu  )*k;
+  SYS.cpu   += (t.cpu   - SYS.cpu  )*k;
+  SYS.pAct  += (t.pAct  - SYS.pAct )*k;
+  SYS.sAct  += (t.sAct  - SYS.sAct )*k;
+  SYS.gpuMHz+= (t.gpuMHz- SYS.gpuMHz)*k;
+  SYS.gpuW  += (t.gpuW  - SYS.gpuW )*k;
+  SYS.bwR   += (t.bwR   - SYS.bwR  )*k;
+  SYS.bwW   += (t.bwW   - SYS.bwW  )*k;
+  SYS.pow   += (t.pow   - SYS.pow  )*k;
+  SYS.powCpu+= (Math.max(0.4,t.cpu*0.55) - SYS.powCpu)*k;
+  SYS.powDram+= (2.2 + SYS.bwR*0.02 - SYS.powDram)*k;
+  SYS.tempDie+= (t.die   - SYS.tempDie )*0.015;
+  SYS.tempGpu+= (t.gpuT  - SYS.tempGpu )*0.015;
+  SYS.fan   += (t.fan   - SYS.fan   )*k*0.7;
+  SYS.memUsed+= (t.mem   - SYS.memUsed )*k;
+  SYS.press += (t.press - SYS.press )*k;
+  // per-core jitter: P cores track pAct, S cores track sAct
+  for(let i=0;i<SYS.cores.length;i++){
+    const isS = i>=12;
+    const target = (isS ? SYS.sAct : SYS.pAct) * rand(0.7,1.3);
+    SYS.cores[i] += (target - SYS.cores[i]) * 0.2;
+  }
+}
+function renderSystem(){
+  $("sys-gpu").textContent = SYS.gpu.toFixed(1);
+  $("sys-gpumhz").textContent = Math.round(SYS.gpuMHz).toLocaleString("en-US");
+  $("sys-gpuw").textContent = SYS.gpuW.toFixed(0);
+  $("sys-gpubar").style.width = clamp(SYS.gpu,0,100)+"%";
+
+  $("sys-cpu").textContent = SYS.cpu.toFixed(1);
+  $("sys-cpup").textContent = SYS.pAct.toFixed(0);
+  $("sys-cpus").textContent = SYS.sAct.toFixed(1);
+  $("sys-cores").innerHTML = SYS.cores.map((v,i)=>
+    '<i class="'+(i>=12?'t-s ':'')+(v>6?'on':'')+'" style="background:'+
+    (v>6 ? 'rgba(69,214,138,'+(0.25+clamp(v/100,0,1)*0.7)+')' : 'transparent')+'"></i>').join("");
+
+  const memPct = 100*SYS.memUsed/64;
+  $("sys-memfill").style.width = clamp(memPct,0,100)+"%";
+  $("sys-memtank").className = "tank"+(memPct>=90?" hot":(memPct>=80?" hot":""));
+  $("sys-memtxt").textContent = G(SYS.memUsed)+" / 64 G";
+  $("sys-mempct").textContent = memPct.toFixed(0)+"%";
+  $("sys-swap").innerHTML = "swap <b>"+G(SYS.swapUsed)+" G</b> · pressure <span class='ok'>"+SYS.press.toFixed(0)+"%</span>";
+
+  const bwMax = 250; // display ceiling; M5 Max peaks ~546 GB/s theoretical
+  $("sys-bw").textContent = (SYS.bwR+SYS.bwW).toFixed(0);
+  $("sys-bwr").style.height = clamp(6+100*SYS.bwR/bwMax, 6, 100)+"%";
+  $("sys-bww").style.height = clamp(6+100*SYS.bwW/bwMax, 6, 100)+"%";
+  $("sys-bwdetail").textContent = "rd "+SYS.bwR.toFixed(0)+" · wr "+SYS.bwW.toFixed(0)+" GB/s";
+
+  $("sys-pow").textContent = SYS.pow.toFixed(0);
+  $("sys-powgpu").textContent = SYS.gpuW.toFixed(0)+" W";
+  $("sys-powcpu").textContent = SYS.powCpu.toFixed(1)+" W";
+  $("sys-powdram").textContent = SYS.powDram.toFixed(1)+" W";
+  $("sys-ane").innerHTML = SYS.aneAct>0
+    ? "ANE <span class='warn'>powered</span> · "+SYS.aneAct.toFixed(0)+"%"
+    : "ANE idle";
+
+  $("sys-therm").innerHTML =
+    '<div><div class="ek">cpu die</div><div class="tv">'+SYS.tempDie.toFixed(0)+'°C</div><div class="tm">max 95° · 45 sensors</div></div>'+
+    '<div><div class="ek">gpu</div><div class="tv">'+SYS.tempGpu.toFixed(0)+'°C</div><div class="tm">max 87° · 102 sensors</div></div>'+
+    '<div><div class="ek">memory</div><div class="tv">59°C</div><div class="tm">42 sensors</div></div>'+
+    '<div><div class="ek">fans · 2</div><div class="tv">'+Math.round(SYS.fan)+' RPM</div><div class="tm">auto · max 3625</div></div>'+
+    '<div><div class="ek">thermal</div><div class="tv ok">Nominal</div><div class="tm">no throttling</div></div>';
+}
+
 /* ── simulation tick (10 Hz) ── */
 let lastTick = performance.now();
 function simTick(){
@@ -385,7 +554,9 @@ function simTick(){
   S.ttft += (tTtft-S.ttft)*Math.min(1,dt*2);
   S.itl  += (tItl -S.itl )*Math.min(1,dt*2);
 
+  simSystem(decN, preN, down, recov);
   render(down, recov, decN, preN, queuedN, qOld);
+  renderSystem();
 }
 
 /* ── render ── */
