@@ -222,6 +222,7 @@ def build_sys():
             lb = _labels_of(key)
             if lb.get("fan_id", "").isdigit():
                 fans.append({"id": int(lb["fan_id"]),
+                             "name": lb.get("fan_name", ""),
                              "rpm": v if v >= 0 else None})
 
     def mem(t):

@@ -25,7 +25,8 @@
     color:var(--txt);font:14px/1.45 var(--sans);font-variant-numeric:tabular-nums;
   }
   /* ── page-state edge stripe (the frame is the status indicator) ── */
-  .edge{position:fixed;top:0;left:0;right:0;height:3px;z-index:10;background:var(--line);transition:background .6s,box-shadow .6s}
+  /* in normal flow: sits at the top of the page, scrolls away with the content */
+  .edge{position:static;height:3px;background:var(--line);transition:background .6s,box-shadow .6s}
   body[data-state=idle] .edge{background:rgba(69,214,138,.25)}
   body[data-state=busy] .edge{background:var(--acc);box-shadow:0 0 12px rgba(69,214,138,.5)}
   body[data-state=recovering] .edge{background:repeating-linear-gradient(90deg,var(--amb) 0 24px,rgba(245,165,36,.25) 24px 48px);background-size:48px 3px;animation:edgeslide 1.1s linear infinite}
@@ -166,6 +167,7 @@
   .therm{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-top:10px}
   .therm>div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
   .therm .tv{font-family:var(--mono);font-size:17px;font-weight:600;margin-top:2px}
+  .therm .tv small{font-size:11px;font-weight:400;color:var(--faint)}
   .therm .tm{font-size:10.5px;color:var(--faint);font-family:var(--mono);margin-top:3px}
 
   /* ── demo bar ── */
@@ -268,7 +270,12 @@
           <span><span class="dotsep gray"></span>cpu <b id="sys-powcpu">–</b></span>
           <span><span class="dotsep gray"></span>dram <b id="sys-powdram">–</b></span>
         </div>
-        <div class="m" id="sys-ane">ANE idle</div>
+      </div>
+      <div class="gauge">
+        <div class="k">ane</div>
+        <div class="v2"><span id="sys-anew">–</span> <small>W</small></div>
+        <div class="cbar"><i id="sys-anebar"></i></div>
+        <div class="m" id="sys-anesub">idle · 8 W full tilt</div>
       </div>
     </div>
     <details class="thermwrap" style="margin-top:14px">
@@ -401,7 +408,7 @@ const SYS0 = {
   cores:[14.8,9.4,5.7,5.3,2.9,1.2,0,0,0,0,0,0,1.2,1.6,0,0.4,0,0],
   memUsed:61.30, memTotal:68.72, swapUsed:13.42, swapTotal:13.96, pressure:27.5,
   bwR:66.6, bwW:15.8,
-  pow:159.1, powGpu:94.7, powCpu:1.6, powDram:3.2,
+  pow:159.1, powGpu:94.7, powCpu:1.6, powDram:3.2, aneW:0,
   aneAct:40.4, aneBW:37.9,
   tempDie:79.3, tempDieMax:94.7, tempGpu:79.2, tempGpuMax:87.3,
   fan:2144, fanMax:3625,
@@ -412,16 +419,16 @@ const SYS = {
   cpu:1.6, pAct:4, sAct:0.6, cores:SYS0.cores.map(v=>v*0.25),
   memUsed:38.9, swapUsed:13.42, pressure:22.1,
   bwR:2.1, bwW:0.8,
-  pow:58, powGpu:4, powCpu:1.6, powDram:2.1,
+  pow:58, powGpu:4, powCpu:1.6, powDram:2.1, aneW:0,
   aneAct:40.4, aneBW:37.9,           // ANE exclave: idle-time baseline (real snapshot)
   tempDie:58, tempGpu:52, fan:1660,
 };
 const SYS_TARGET = {
-  idle:       {gpu:2,   cpu:1.4, bwR:1.8,  bwW:0.6,  pow:56,  gpuW:4,   gpuMHz:400,  pAct:4,   sAct:0.5, die:58,  gpuT:52,  fan:1655, mem:38.9, press:22.1},
-  low:        {gpu:45,  cpu:2.8, bwR:31,   bwW:4.2,  pow:96,  gpuW:52,  gpuMHz:1150, pAct:24,  sAct:1.1, die:64,  gpuT:61,  fan:1750, mem:44.5, press:24.6},
-  high:       {gpu:99.85,cpu:2.6, bwR:107,  bwW:5.1,  pow:171, gpuW:110, gpuMHz:1620, pAct:68,  sAct:0.9, die:77,  gpuT:77,  fan:2144, mem:61.3, press:27.5},  // = real 19:24 snapshot
-  recovering: {gpu:61,  cpu:4.2, bwR:58,   bwW:7.5,  pow:118, gpuW:74,  gpuMHz:1380, pAct:41,  sAct:2.2, die:70,  gpuT:68,  fan:1900, mem:52.0, press:25.8},
-  down:       {gpu:1,   cpu:1.1, bwR:1.2,  bwW:0.4,  pow:52,  gpuW:2,   gpuMHz:320,  pAct:2,   sAct:0.3, die:55,  gpuT:49,  fan:1500, mem:36.4, press:21.3},
+  idle:       {gpu:2,   cpu:1.4, bwR:1.8,  bwW:0.6,  pow:56,  gpuW:4,   gpuMHz:400,  pAct:4,   sAct:0.5, die:58,  gpuT:52,  fan:1655, mem:38.9, press:22.1, ane:0},
+  low:        {gpu:45,  cpu:2.8, bwR:31,   bwW:4.2,  pow:96,  gpuW:52,  gpuMHz:1150, pAct:24,  sAct:1.1, die:64,  gpuT:61,  fan:1750, mem:44.5, press:24.6, ane:0},
+  high:       {gpu:99.85,cpu:2.6, bwR:107,  bwW:5.1,  pow:171, gpuW:110, gpuMHz:1620, pAct:68,  sAct:0.9, die:77,  gpuT:77,  fan:2144, mem:61.3, press:27.5, ane:0},  // = real 19:24 snapshot
+  recovering: {gpu:61,  cpu:4.2, bwR:58,   bwW:7.5,  pow:118, gpuW:74,  gpuMHz:1380, pAct:41,  sAct:2.2, die:70,  gpuT:68,  fan:1900, mem:52.0, press:25.8, ane:0},
+  down:       {gpu:1,   cpu:1.1, bwR:1.2,  bwW:0.4,  pow:52,  gpuW:2,   gpuMHz:320,  pAct:2,   sAct:0.3, die:55,  gpuT:49,  fan:1500, mem:36.4, press:21.3, ane:0},
 };
 function sysScenarioName(decN, preN, down, recov){
   if(down) return "down";
@@ -450,6 +457,7 @@ function simSystem(decN, preN, down, recov){
   SYS.fan   += (t.fan   - SYS.fan   )*k*0.7;
   SYS.memUsed+= (t.mem   - SYS.memUsed )*k;
   SYS.press += (t.press - SYS.press )*k;
+  SYS.aneW  += ((t.ane||0) - SYS.aneW )*k;
   // per-core jitter: P cores track pAct, S cores track sAct
   for(let i=0;i<SYS.cores.length;i++){
     const isS = i>=12;
@@ -487,16 +495,16 @@ function renderSystem(){
   $("sys-powgpu").textContent = SYS.gpuW.toFixed(0)+" W";
   $("sys-powcpu").textContent = SYS.powCpu.toFixed(1)+" W";
   $("sys-powdram").textContent = SYS.powDram.toFixed(1)+" W";
-  $("sys-ane").innerHTML = SYS.aneAct>0
-    ? "ANE <span class='warn'>powered</span> · "+SYS.aneAct.toFixed(0)+"%"
-    : "ANE idle";
+  $("sys-anew").textContent = SYS.aneW<10 ? SYS.aneW.toFixed(1) : SYS.aneW.toFixed(0);
+  $("sys-anebar").style.width = clamp(SYS.aneW/8,0,1)*100+"%";
+  $("sys-anesub").textContent = (SYS.aneW>0.1?"active":"idle")+" · 8 W full tilt";
 
   $("sys-therm").innerHTML =
-    '<div><div class="ek">cpu die</div><div class="tv">'+SYS.tempDie.toFixed(0)+'°C</div><div class="tm">max 95° · 45 sensors</div></div>'+
-    '<div><div class="ek">gpu</div><div class="tv">'+SYS.tempGpu.toFixed(0)+'°C</div><div class="tm">max 87° · 102 sensors</div></div>'+
-    '<div><div class="ek">memory</div><div class="tv">59°C</div><div class="tm">42 sensors</div></div>'+
-    '<div><div class="ek">fans · 2</div><div class="tv">'+Math.round(SYS.fan)+' RPM</div><div class="tm">auto · max 3625</div></div>'+
-    '<div><div class="ek">thermal</div><div class="tv ok">Nominal</div><div class="tm">no throttling</div></div>';
+    '<div><div class="ek">cpu</div><div class="tv">'+SYS.tempDie.toFixed(0)+'°<small>C</small></div><div class="tm">soc</div></div>'+
+    '<div><div class="ek">gpu</div><div class="tv">'+SYS.tempGpu.toFixed(0)+'°<small>C</small></div><div class="tm">die</div></div>'+
+    '<div><div class="ek">thermal</div><div class="tv ok">Nominal</div><div class="tm">level 0</div></div>'+
+    '<div><div class="ek">Fan 0</div><div class="tv">'+Math.round(SYS.fan).toLocaleString("en-US")+' <small>RPM</small></div><div class="tm">auto</div></div>'+
+    '<div><div class="ek">Fan 1</div><div class="tv">'+Math.round(SYS.fan).toLocaleString("en-US")+' <small>RPM</small></div><div class="tm">auto</div></div>';
 }
 
 /* ── simulation tick (10 Hz) ── */

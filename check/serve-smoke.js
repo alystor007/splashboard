@@ -165,6 +165,7 @@ mactop_disk_kbytes_per_sec{operation="read"} 1.3
     && sys.power.gpu_w > 94 && sys.power.cpu_w < 2 && sys.power.dram_w > 3);
   check("temps + thermal state", sys.temp && sys.temp.soc_c > 79 && sys.temp.gpu_c > 79 && sys.temp.thermal === 0);
   check("fans list", sys.fans && sys.fans.length === 2 && sys.fans[0].rpm === 2144);
+  check("fan names", sys.fans && sys.fans[0].name === "Fan 0" && sys.fans[1].name === "Fan 1");
   check("system info labels", sys.system && sys.system.model === "Apple M5 Max" && sys.system.core_count === "18");
   check("irrelevant sensors not in core series", sys.cpu.cores.every(c => !/temp_sensor/.test(JSON.stringify(c))));
 

@@ -178,7 +178,7 @@ const SYS_PAYLOAD = {
   dram: {read_gbs:66.58784, write_gbs:15.76266, combined_gbs:82.35049},
   power: {total_w:159.13517, gpu_w:94.66902, cpu_w:1.59745, dram_w:3.22361, ane_w:0, system_w:59.64508},
   temp: {soc_c:79.229, gpu_c:79.229, thermal:0},
-  fans: [{id:0, rpm:2144}]
+  fans: [{id:0, name:"Fan 0", rpm:2144}, {id:1, name:"Fan 1", rpm:1980}]
 };
 /* /status — real splash schema v8 */
 const mk = (outTok, wallMs, req) => ({
@@ -229,6 +229,18 @@ const cardsEl = () => els["cards"];
   if (!/^99\.[89]$/.test(t("sys-gpu"))) throw new Error("sys gpu: "+t("sys-gpu"));
   if (t("sys-gpumhz") !== "1,619") throw new Error("sys mhz: "+t("sys-gpumhz"));
   if (!/^159$/.test(t("sys-pow"))) throw new Error("sys power: "+t("sys-pow"));
+  // ANE card: watts + 8W-calibrated bar + idle/active word
+  if (t("sys-anew") !== "0.0") throw new Error("sys ane w: "+t("sys-anew"));
+  if (els["sys-anebar"].style.width !== "0%") throw new Error("sys ane bar: "+els["sys-anebar"].style.width);
+  if (!/idle/.test(t("sys-anesub"))) throw new Error("sys ane sub: "+t("sys-anesub"));
+  // thermals split boxes: cpu, gpu, thermal, one per fan (5 total)
+  const therm = els["sys-therm"].querySelectorAll("div > div");
+  const thermHtml = els["sys-therm"]._html;
+  if (!/cpu/.test(thermHtml) || !/gpu/.test(thermHtml)) throw new Error("thermals missing cpu/gpu: "+thermHtml.slice(0,120));
+  if (!/Fan 0/.test(thermHtml) || !/Fan 1/.test(thermHtml)) throw new Error("fan boxes missing: "+thermHtml.slice(0,200));
+  if ((thermHtml.match(/<div class="ek">/g)||[]).length !== 5) throw new Error("expected 5 therm boxes (cpu,gpu,thermal,fan0,fan1): "+(thermHtml.match(/<div class="ek">/g)||[]).length);
+  if (!/79°/.test(thermHtml)) throw new Error("cpu temp value missing: "+thermHtml.slice(0,120));
+  if (!/1,650|2,144/.test(thermHtml)) throw new Error("fan rpm missing: "+thermHtml.slice(0,200));
   if (sysCalls < 1) throw new Error("/sys never polled");
 
   // sample A created exactly one card node

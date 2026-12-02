@@ -117,6 +117,7 @@
   .therm{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-top:10px}
   .therm>div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
   .therm .tv{font-family:var(--mono);font-size:17px;font-weight:600;margin-top:2px}
+  .therm .tv small{font-size:11px;font-weight:400;color:var(--faint)}
   .therm .tm{font-size:10.5px;color:var(--faint);font-family:var(--mono);margin-top:3px}
   .cbar{height:6px;border-radius:3px;background:#0e1116;border:1px solid var(--line);overflow:hidden;margin-top:9px;position:relative}
   .cbar>i{display:block;height:100%;width:0%;background:var(--acc);transition:width .4s}
@@ -265,7 +266,12 @@
           <span><span class="dotsep gray"></span>cpu <b id="sys-powcpu">–</b></span>
           <span><span class="dotsep gray"></span>dram <b id="sys-powdram">–</b></span>
         </div>
-        <div class="m" id="sys-ane">ANE –</div>
+      </div>
+      <div class="gauge">
+        <div class="k">ane</div>
+        <div class="v2"><span id="sys-anew">–</span> <small>W</small></div>
+        <div class="cbar"><i id="sys-anebar"></i></div>
+        <div class="m" id="sys-anesub">idle · 8 W full tilt</div>
       </div>
     </div>
     <details style="margin-top:14px">
@@ -652,16 +658,23 @@ function renderSys(d){
     $("sys-powgpu").textContent = pw.gpu_w!=null ? pw.gpu_w.toFixed(0)+" W" : "–";
     $("sys-powcpu").textContent = pw.cpu_w!=null ? pw.cpu_w.toFixed(1)+" W" : "–";
     $("sys-powdram").textContent = pw.dram_w!=null ? pw.dram_w.toFixed(1)+" W" : "–";
-    $("sys-ane").textContent = pw.ane_w!=null ? (pw.ane_w>0.05 ? "ANE "+pw.ane_w.toFixed(1)+" W" : "ANE idle") : "ANE –";
+    // ANE card — exporter publishes watts only (mactop's % is TUI-side math);
+    // bar calibrated to mactop's own 8 W full-tilt constant
+    const ane = pw.ane_w;
+    $("sys-anew").textContent = ane!=null ? (ane<10 ? ane.toFixed(1) : ane.toFixed(0)) : "–";
+    $("sys-anebar").style.width = (ane!=null ? clamp(ane/8, 0, 1)*100 : 0)+"%";
+    $("sys-anesub").textContent = ane!=null ? (ane>0.1 ? "active · 8 W full tilt" : "idle · 8 W full tilt") : "no data · 8 W full tilt";
   }
+  // thermals & fans — separate boxes: cpu, gpu, thermal, one per fan
   const t = d.temp||{}, f = d.fans||[];
   const therm = [];
-  if(t.soc_c!=null) therm.push('<div><div class="ek">cpu die</div><div class="tv">'+t.soc_c.toFixed(0)+'°C</div><div class="tm">gpu '+(t.gpu_c!=null?t.gpu_c.toFixed(0)+'°C':'–')+'</div></div>');
+  if(t.soc_c!=null) therm.push('<div><div class="ek">cpu</div><div class="tv">'+t.soc_c.toFixed(0)+'°<small>C</small></div><div class="tm">soc</div></div>');
+  if(t.gpu_c!=null) therm.push('<div><div class="ek">gpu</div><div class="tv">'+t.gpu_c.toFixed(0)+'°<small>C</small></div><div class="tm">die</div></div>');
   const tname = {0:"Nominal",1:"Fair",2:"Serious",3:"Critical",4:"Sleeping"};
-  if(t.thermal!=null) therm.push('<div><div class="ek">thermal</div><div class="tv '+(t.thermal>1?"badtxt":t.thermal>0?"warn":"ok")+'">'+(tname[t.thermal]||t.thermal)+'</div><div class="tm">throttle level</div></div>');
-  if(f.length){
-    const rpm = f.map(x=>x.rpm==null?"–":Math.round(x.rpm)).join(" / ");
-    therm.push('<div><div class="ek">fans · '+f.length+'</div><div class="tv">'+rpm+' RPM</div><div class="tm">auto</div></div>');
+  if(t.thermal!=null) therm.push('<div><div class="ek">thermal</div><div class="tv '+(t.thermal>1?"badtxt":t.thermal>0?"warn":"ok")+'">'+(tname[t.thermal]||t.thermal)+'</div><div class="tm">level '+(t.thermal||0)+'</div></div>');
+  for(const fan of f){
+    const name = fan.name ? String(fan.name) : "fan "+fan.id;
+    therm.push('<div><div class="ek">'+name+'</div><div class="tv">'+(fan.rpm==null?"–":Math.round(fan.rpm).toLocaleString("en-US")+" <small>RPM</small>")+'</div><div class="tm">auto</div></div>');
   }
   $("sys-therm").innerHTML = therm.join("") || '<div><div class="tm">no thermal data</div></div>';
 }
