@@ -178,7 +178,8 @@ const SYS_PAYLOAD = {
   dram: {read_gbs:66.58784, write_gbs:15.76266, combined_gbs:82.35049},
   power: {total_w:159.13517, gpu_w:94.66902, cpu_w:1.59745, dram_w:3.22361, ane_w:0, system_w:59.64508},
   temp: {soc_c:79.229, gpu_c:79.229, thermal:0},
-  fans: [{id:0, name:"Fan 0", rpm:2144}, {id:1, name:"Fan 1", rpm:1980}]
+  fans: [{id:0, name:"Fan 0", rpm:2144}, {id:1, name:"Fan 1", rpm:1980}],
+  ane: {active:40.4, gbs:8}
 };
 /* /status — real splash schema v8 */
 const mk = (outTok, wallMs, req) => ({
@@ -207,8 +208,9 @@ const reqB = {id:489, phase:"decode", priority:"normal", prompt_tokens:64, promp
               generated_tokens:23, max_new_tokens:180, age_ms:276};
 const queue = [mk(100,11000,reqA), mk(100,11000,reqBpre), mk(260,23000,reqB), mk(300,26000,null)];
 let sysCalls = 0;
+let sysPayload = SYS_PAYLOAD;
 global.fetch = async url => {
-  if (url === "/sys") { sysCalls++; return {ok:true, json:async()=>SYS_PAYLOAD}; }
+  if (url === "/sys") { sysCalls++; return {ok:true, json:async()=>sysPayload}; }
   if (!url.startsWith("http://192.168.1.37:8000")) throw new Error("bad base: "+url);
   const s = queue.length ? queue.shift() : null;
   if (!s) return {ok:false, status:500};
@@ -229,10 +231,10 @@ const cardsEl = () => els["cards"];
   if (!/^99\.[89]$/.test(t("sys-gpu"))) throw new Error("sys gpu: "+t("sys-gpu"));
   if (t("sys-gpumhz") !== "1,619") throw new Error("sys mhz: "+t("sys-gpumhz"));
   if (!/^159$/.test(t("sys-pow"))) throw new Error("sys power: "+t("sys-pow"));
-  // ANE card: watts + 8W-calibrated bar + idle/active word
-  if (t("sys-anew") !== "0.0") throw new Error("sys ane w: "+t("sys-anew"));
-  if (els["sys-anebar"].style.width !== "0%") throw new Error("sys ane bar: "+els["sys-anebar"].style.width);
-  if (!/idle/.test(t("sys-anesub"))) throw new Error("sys ane sub: "+t("sys-anesub"));
+  // ANE card: powered/idle from the headless stream (ane_active) + fabric BW sub
+  if (t("sys-ane") !== "POWERED") throw new Error("sys ane state: "+t("sys-ane"));
+  if (!/v2 ok/.test(els["sys-ane"].className)) throw new Error("sys ane class: "+els["sys-ane"].className);
+  if (!/8\.0 GB\/s fabric/.test(t("sys-anesub"))) throw new Error("sys ane sub: "+t("sys-anesub"));
   // thermals split boxes: cpu, gpu, thermal, one per fan (5 total)
   const therm = els["sys-therm"].querySelectorAll("div > div");
   const thermHtml = els["sys-therm"]._html;
@@ -242,6 +244,20 @@ const cardsEl = () => els["cards"];
   if (!/79°/.test(thermHtml)) throw new Error("cpu temp value missing: "+thermHtml.slice(0,120));
   if (!/1,650|2,144/.test(thermHtml)) throw new Error("fan rpm missing: "+thermHtml.slice(0,200));
   if (sysCalls < 1) throw new Error("/sys never polled");
+
+  // ANE cosmetic gate: no data (ane:null, first ~2 s or reused exporter) → IDLE dim; data → POWERED
+  sysPayload = { ...SYS_PAYLOAD, ane: null };
+  await sysTick();
+  if (t("sys-ane") !== "IDLE") throw new Error("ane gate: no data must gate to idle, got "+t("sys-ane"));
+  if (!/v2 idle/.test(els["sys-ane"].className)) throw new Error("ane gate class: "+els["sys-ane"].className);
+  if (t("sys-anesub") !== "–") throw new Error("ane gate sub: "+t("sys-anesub"));
+  sysPayload = { ...SYS_PAYLOAD, ane: { active:0, gbs:8 } };   // data present, ane_active=0 → still idle
+  await sysTick();
+  if (t("sys-ane") !== "IDLE") throw new Error("ane zero active must stay idle, got "+t("sys-ane"));
+  if (!/8\.0 GB\/s fabric/.test(t("sys-anesub"))) throw new Error("ane sub with data: "+t("sys-anesub"));
+  sysPayload = SYS_PAYLOAD;
+  await sysTick();
+  if (t("sys-ane") !== "POWERED") throw new Error("ane gate: powered again, got "+t("sys-ane"));
 
   // sample A created exactly one card node
   if (CREATE_COUNT !== 1) throw new Error("expected 1 card node created, got "+CREATE_COUNT);

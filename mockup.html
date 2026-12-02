@@ -77,6 +77,8 @@
   .gauge{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
   .v2{font-family:var(--mono);font-size:24px;font-weight:600;line-height:1.1}
   .v2 small{font-size:12.5px;color:var(--dim);font-weight:400}
+  .v2.ok{color:var(--acc)}
+  .v2.idle{color:var(--faint)}
   .m{font-size:12px;color:var(--faint);margin-top:7px;font-family:var(--mono)}
 
   .lanes-row{display:flex;gap:6px}
@@ -273,9 +275,8 @@
       </div>
       <div class="gauge">
         <div class="k">ane</div>
-        <div class="v2"><span id="sys-anew">–</span> <small>W</small></div>
-        <div class="cbar"><i id="sys-anebar"></i></div>
-        <div class="m" id="sys-anesub">idle · 8 W full tilt</div>
+        <div class="v2 idle" id="sys-ane">IDLE</div>
+        <div class="m" id="sys-anesub">–</div>
       </div>
     </div>
     <details class="thermwrap" style="margin-top:14px">
@@ -408,7 +409,7 @@ const SYS0 = {
   cores:[14.8,9.4,5.7,5.3,2.9,1.2,0,0,0,0,0,0,1.2,1.6,0,0.4,0,0],
   memUsed:61.30, memTotal:68.72, swapUsed:13.42, swapTotal:13.96, pressure:27.5,
   bwR:66.6, bwW:15.8,
-  pow:159.1, powGpu:94.7, powCpu:1.6, powDram:3.2, aneW:0,
+  pow:159.1, powGpu:94.7, powCpu:1.6, powDram:3.2,
   aneAct:40.4, aneBW:37.9,
   tempDie:79.3, tempDieMax:94.7, tempGpu:79.2, tempGpuMax:87.3,
   fan:2144, fanMax:3625,
@@ -419,16 +420,16 @@ const SYS = {
   cpu:1.6, pAct:4, sAct:0.6, cores:SYS0.cores.map(v=>v*0.25),
   memUsed:38.9, swapUsed:13.42, pressure:22.1,
   bwR:2.1, bwW:0.8,
-  pow:58, powGpu:4, powCpu:1.6, powDram:2.1, aneW:0,
-  aneAct:40.4, aneBW:37.9,           // ANE exclave: idle-time baseline (real snapshot)
+  pow:58, powGpu:4, powCpu:1.6, powDram:2.1,
+  aneAct:0, aneBW:8,            // ANE stream: idle (ane_active=0); fabric BW pinned ~8 by macOS ML
   tempDie:58, tempGpu:52, fan:1660,
 };
 const SYS_TARGET = {
-  idle:       {gpu:2,   cpu:1.4, bwR:1.8,  bwW:0.6,  pow:56,  gpuW:4,   gpuMHz:400,  pAct:4,   sAct:0.5, die:58,  gpuT:52,  fan:1655, mem:38.9, press:22.1, ane:0},
-  low:        {gpu:45,  cpu:2.8, bwR:31,   bwW:4.2,  pow:96,  gpuW:52,  gpuMHz:1150, pAct:24,  sAct:1.1, die:64,  gpuT:61,  fan:1750, mem:44.5, press:24.6, ane:0},
-  high:       {gpu:99.85,cpu:2.6, bwR:107,  bwW:5.1,  pow:171, gpuW:110, gpuMHz:1620, pAct:68,  sAct:0.9, die:77,  gpuT:77,  fan:2144, mem:61.3, press:27.5, ane:0},  // = real 19:24 snapshot
-  recovering: {gpu:61,  cpu:4.2, bwR:58,   bwW:7.5,  pow:118, gpuW:74,  gpuMHz:1380, pAct:41,  sAct:2.2, die:70,  gpuT:68,  fan:1900, mem:52.0, press:25.8, ane:0},
-  down:       {gpu:1,   cpu:1.1, bwR:1.2,  bwW:0.4,  pow:52,  gpuW:2,   gpuMHz:320,  pAct:2,   sAct:0.3, die:55,  gpuT:49,  fan:1500, mem:36.4, press:21.3, ane:0},
+  idle:       {gpu:2,   cpu:1.4, bwR:1.8,  bwW:0.6,  pow:56,  gpuW:4,   gpuMHz:400,  pAct:4,   sAct:0.5, die:58,  gpuT:52,  fan:1655, mem:38.9, press:22.1, aneAct:0,   aneBW:8},
+  low:        {gpu:45,  cpu:2.8, bwR:31,   bwW:4.2,  pow:96,  gpuW:52,  gpuMHz:1150, pAct:24,  sAct:1.1, die:64,  gpuT:61,  fan:1750, mem:44.5, press:24.6, aneAct:0,   aneBW:8},
+  high:       {gpu:99.85,cpu:2.6, bwR:107,  bwW:5.1,  pow:171, gpuW:110, gpuMHz:1620, pAct:68,  sAct:0.9, die:77,  gpuT:77,  fan:2144, mem:61.3, press:27.5, aneAct:40.4,aneBW:8},  // = real 19:24 snapshot (ane_active 40.4 from the 19:21 stream)
+  recovering: {gpu:61,  cpu:4.2, bwR:58,   bwW:7.5,  pow:118, gpuW:74,  gpuMHz:1380, pAct:41,  sAct:2.2, die:70,  gpuT:68,  fan:1900, mem:52.0, press:25.8, aneAct:0,   aneBW:8},
+  down:       {gpu:1,   cpu:1.1, bwR:1.2,  bwW:0.4,  pow:52,  gpuW:2,   gpuMHz:320,  pAct:2,   sAct:0.3, die:55,  gpuT:49,  fan:1500, mem:36.4, press:21.3, aneAct:0,   aneBW:8},
 };
 function sysScenarioName(decN, preN, down, recov){
   if(down) return "down";
@@ -457,7 +458,8 @@ function simSystem(decN, preN, down, recov){
   SYS.fan   += (t.fan   - SYS.fan   )*k*0.7;
   SYS.memUsed+= (t.mem   - SYS.memUsed )*k;
   SYS.press += (t.press - SYS.press )*k;
-  SYS.aneW  += ((t.ane||0) - SYS.aneW )*k;
+  SYS.aneAct+= (t.aneAct- SYS.aneAct)*k;
+  SYS.aneBW += (t.aneBW - SYS.aneBW)*k;
   // per-core jitter: P cores track pAct, S cores track sAct
   for(let i=0;i<SYS.cores.length;i++){
     const isS = i>=12;
@@ -495,9 +497,10 @@ function renderSystem(){
   $("sys-powgpu").textContent = SYS.gpuW.toFixed(0)+" W";
   $("sys-powcpu").textContent = SYS.powCpu.toFixed(1)+" W";
   $("sys-powdram").textContent = SYS.powDram.toFixed(1)+" W";
-  $("sys-anew").textContent = SYS.aneW<10 ? SYS.aneW.toFixed(1) : SYS.aneW.toFixed(0);
-  $("sys-anebar").style.width = clamp(SYS.aneW/8,0,1)*100+"%";
-  $("sys-anesub").textContent = (SYS.aneW>0.1?"active":"idle")+" · 8 W full tilt";
+  const anePow = SYS.aneAct>0;
+  $("sys-ane").textContent = anePow ? "POWERED" : "IDLE";
+  $("sys-ane").className = "v2 "+(anePow?"ok":"idle");
+  $("sys-anesub").textContent = SYS.aneBW.toFixed(1)+" GB/s fabric";
 
   $("sys-therm").innerHTML =
     '<div><div class="ek">cpu</div><div class="tv">'+SYS.tempDie.toFixed(0)+'°<small>C</small></div><div class="tm">soc</div></div>'+

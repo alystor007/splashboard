@@ -41,6 +41,11 @@ _proc = None
 _owns_proc = False
 _lock = threading.Lock()
 
+# Latest ANE fields from the headless JSON stream (soc_metrics). The
+# Prometheus exporter has no ANE % (power watts are pinned 0 on M5 Max);
+# the stream carries the ane_active on/off signal mactop's own TUI uses.
+_ane = {}
+
 
 def log(msg):
     sys.stderr.write("[serve] %s %s\n" % (time.strftime("%H:%M:%S"), msg))
@@ -68,14 +73,45 @@ def spawn_mactop():
     _proc = subprocess.Popen(
         [MACTOP_BIN, "--headless", "--count", "0",
          "--interval", str(MACTOP_INTERVAL_MS), "-p", str(MACTOP_PORT)],
-        # headless still streams JSON to stdout; we read the HTTP exporter,
-        # so the stream goes to the void (it would otherwise fill a log).
-        stdout=subprocess.DEVNULL,
+        # headless streams one JSON sample to stdout per interval (unbuffered
+        # writes to a pipe). The reader thread captures the ANE fields we can't
+        # get from the exporter and drains the pipe so mactop never blocks.
+        stdout=subprocess.PIPE,
         stderr=logf,
         stdin=subprocess.DEVNULL)
+    threading.Thread(target=ane_stream_reader, args=(_proc,), daemon=True).start()
     _owns_proc = True
     log("mactop exporter started (pid %d, port %d, %d ms)"
         % (_proc.pid, MACTOP_PORT, MACTOP_INTERVAL_MS))
+
+
+def ane_stream_reader(proc):
+    """Drain the mactop headless stdout; keep only soc_metrics ANE fields.
+    readline(): one JSON sample per line per interval — blocks per line,
+    EOF when the process exits. (read(N) on a blocking pipe would wait for
+    N bytes, not a line.)"""
+    global _ane
+    try:
+        for raw in proc.stdout:
+            line = raw.strip()
+            if line.endswith(b","):      # array separators in --count 0 output
+                line = line.rstrip(b",")
+            if not line.startswith(b"{"):
+                continue  # array brackets or noise
+            try:
+                sm = json.loads(line).get("soc_metrics", {})
+            except Exception:
+                continue
+            a = sm.get("ane_active")
+            b = sm.get("ane_bw_combined_gbs")
+            if a is None and b is None:
+                continue
+            _ane = {
+                "active": a if a is not None else 0,
+                "gbs": b if b is not None else 0,
+            }
+    except (ValueError, OSError):
+        pass  # pipe closed
 
 
 def kill_mactop():
@@ -276,6 +312,7 @@ def build_sys():
             "thermal": g(series, "mactop_thermal_state"),
         },
         "fans": fans,
+        "ane": dict(_ane) if _ane else None,
         "system": sysinfo,
     }
 

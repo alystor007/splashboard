@@ -115,16 +115,33 @@ mactop_disk_kbytes_per_sec{operation="read"} 1.3
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "splashboard-serve-"));
   const EXP_PORT = 21991, SRV_PORT = 21992;
 
-  // fake exporter
-  const exporter = http.createServer((req, res) => {
-    res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4" });
-    res.end(PROM);
-  });
-  await new Promise(r => exporter.listen(EXP_PORT, "127.0.0.1", r));
-
-  // fake mactop binary (spawned by serve.py with --headless ... -p <port>)
+  // fake mactop binary: serves the Prometheus exporter on -p <port> AND
+  // streams one headless JSON sample to stdout per second (real mactop does
+  // both — the exporter has no ANE %, the stream carries soc_metrics).
   const fakebin = path.join(tmp, "mactop");
-  fs.writeFileSync(fakebin, "#!/bin/sh\nsleep 300\n");
+  fs.writeFileSync(fakebin, `#!/usr/bin/env python3
+import http.server, json, sys, threading, time
+port = 2112
+args = sys.argv[1:]
+for i, a in enumerate(args):
+    if a == "-p": port = int(args[i+1])
+PROM = ${JSON.stringify(PROM)}.encode()
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Content-Length", str(len(PROM)))
+        self.end_headers()
+        self.wfile.write(PROM)
+    def log_message(self, *a): pass
+def stream():
+    while True:
+        time.sleep(0.5)
+        sys.stdout.write(json.dumps({"soc_metrics": {"ane_active": 40.4, "ane_bw_combined_gbs": 8, "ane_power": 0}}) + "\\n")
+        sys.stdout.flush()
+threading.Thread(target=stream, daemon=True).start()
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+`);
   fs.chmodSync(fakebin, 0o755);
 
   const portFile = path.join(tmp, "port");
@@ -169,6 +186,17 @@ mactop_disk_kbytes_per_sec{operation="read"} 1.3
   check("system info labels", sys.system && sys.system.model === "Apple M5 Max" && sys.system.core_count === "18");
   check("irrelevant sensors not in core series", sys.cpu.cores.every(c => !/temp_sensor/.test(JSON.stringify(c))));
 
+  // ANE: comes from the headless JSON stream, not the exporter — poll until
+  // the first streamed line lands (fake streams every 0.5 s)
+  let ane = null;
+  for (let i = 0; i < 25; i++) {
+    const s2 = JSON.parse((await get(SRV_PORT, "/sys")).body);
+    if (s2.ane) { ane = s2.ane; break; }
+    await new Promise(r => setTimeout(r, 200));
+  }
+  check("ane captured from headless stream", ane && Math.abs(ane.active - 40.4) < 1e-9 && ane.gbs === 8,
+    JSON.stringify(ane));
+
   // static: index.html + a logo asset + 404
   const idx = await get(SRV_PORT, "/index.html");
   check("index.html served", idx.status === 200 && idx.type.includes("text/html"));
@@ -178,9 +206,9 @@ mactop_disk_kbytes_per_sec{operation="read"} 1.3
   check("404 for missing", missing.status === 404);
 
   child.kill("SIGTERM");
-  exporter.close();
   await new Promise(r => child.on("exit", r));
   check("clean shutdown", /shutting down/.test(clog), clog.split("\n").slice(-3).join(" | "));
+  fs.rmSync(path.join(REPO, "mactop.log"), { force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(failures ? "FAILURES: " + failures : "ALL PASS");
   process.exit(failures ? 1 : 0);

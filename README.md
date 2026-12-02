@@ -26,7 +26,10 @@ pages + one tiny stdlib sidecar. No framework, no build step.
 - **CPU** — total %, P-core / S-core split, per-core grid.
 - **RAM** — used/total, swap, memory pressure.
 - **mem bandwidth** — combined GB/s + read/write split.
-- **power** — total watts + cpu/gpu/dram/ane split.
+- **power** — total watts + cpu/gpu/dram split.
+- **ane** — powered / idle (from `soc_metrics.ane_active` in mactop's headless
+  JSON stream — the exporter's ANE watts channel is pinned 0 on M5 Max;
+  no data or 0 renders `IDLE`) + fabric GB/s.
 - **thermals & fans** (collapsed) — SoC/GPU temps, thermal state, fan RPMs.
 
 Honest limit: the engine API has no client identity. Cards are per-request
@@ -38,7 +41,7 @@ Honest limit: the engine API has no client identity. Cards are per-request
 |---|---|
 | `index.html` | The live dashboard (engine + system). |
 | `mockup.html` | "Direction A — instrument / engine room" concept. Fake data only, demo bar drives engine states. System section simulated off real M5 Max numbers. |
-| `serve.py` | The sidecar (stdlib only). Serves the static files **and** `/sys`. Runs `mactop --headless --count 0 -p 2112` as a child, reads mactop's built-in Prometheus exporter on `127.0.0.1:2112`, converts to compact JSON. Each browser poll is a cache read of mactop's own 2 s sampling clock — no per-request sweeps. Reuses an existing exporter on the port if one is already up. |
+| `serve.py` | The sidecar (stdlib only). Serves the static files **and** `/sys`. Runs `mactop --headless --count 0 -p 2112` as a child, reads mactop's built-in Prometheus exporter on `127.0.0.1:2112` for every tile, and captures the headless JSON stream on the child's stdout for the ANE signal (`soc_metrics.ane_active` + `ane_bw_combined_gbs` — the exporter's watts channel is pinned 0 on M5 Max). Each browser poll is a cache read of mactop's own 2 s sampling clock — no per-request sweeps, no second mactop process. Reuses an existing exporter on the port if one is already up. |
 | `logo/` | `generate.py` (parametric SVG mark), `logo.svg`, `icon-uri.txt` (base64 favicon data URI). |
 | `check/` | Headless verification (see below). |
 
@@ -109,7 +112,10 @@ sudo launchctl submit -l local.splashboard -- /usr/bin/python3 /path/to/splashbo
 gpu{percent,freq_mhz}, mem{used_gb,total_gb,swap_used_gb,swap_total_gb,
 compressed_gb,pressure_level,pressure_approx},
 dram{read_gbs,write_gbs,combined_gbs}, power{total_w,gpu_w,cpu_w,dram_w,
-ane_w,system_w}, temp{soc_c,gpu_c,thermal}, fans[{id,rpm}]}`
+ane_w,system_w}, temp{soc_c,gpu_c,thermal}, fans[{id,name,rpm}],
+ane{active,gbs} | null}`
+`ane` is sourced from the headless JSON stream (not the exporter); `null` until
+the first sample arrives (the page gates no-data to `IDLE`).
 `ok:false` → HTTP 503; page shows "mactop offline".
 
 ## Logo + favicon
