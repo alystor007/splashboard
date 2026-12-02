@@ -20,10 +20,10 @@
   header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
   header h1{font-size:17px;font-weight:650;margin:0;letter-spacing:.3px}
   .sub{color:var(--dim);font-size:13px}
-  .dot{width:9px;height:9px;border-radius:50%;background:var(--grn);display:inline-block;margin-right:6px;
-    box-shadow:0 0 8px var(--grn)}
-  .dot.bad{background:var(--red);box-shadow:0 0 8px var(--red)}
-  .dot.wait{background:var(--amb);box-shadow:0 0 8px var(--amb)}
+  .mark{width:18px;height:18px;display:inline-block;margin-right:9px;vertical-align:-3px;color:var(--grn);
+    filter:drop-shadow(0 0 5px rgba(66,211,146,.45));transition:color .5s,filter .5s}
+  .mark.bad{color:var(--red);filter:drop-shadow(0 0 5px rgba(240,86,74,.5))}
+  .mark.wait{color:var(--amb);filter:drop-shadow(0 0 5px rgba(245,165,36,.5))}
   .spacer{flex:1}
 
   .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
@@ -82,7 +82,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1><span class="dot" id="dot"></span>splashboard</h1>
+    <h1><svg class="mark" id="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="20" fill="#12161b"/><path d="M16 66 L34 66 L46 30 L58 66 L84 66" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="84" cy="66" r="4.2" fill="currentColor"/></svg>splashboard</h1>
     <span class="sub" id="hmodel">…</span>
     <span class="spacer"></span>
     <span class="sub" id="hstate">connecting…</span>
@@ -240,7 +240,7 @@ function sample(d){
 function render(d){
   const s=state;
   // header
-  $("dot").className = "dot"+(s.online?"":" bad");
+  $("mark").setAttribute("class","mark"+(s.online?"":" bad"));
   const model = d.instance ? d.instance.model.replace("unsloth/Qwen3.8-27B-GGUF:","Qwen3.8-27B ") : "";
   const gpu = d.memory_plan&&d.memory_plan.device ? d.memory_plan.device.device_name : "";
   $("hmodel").textContent = [model,gpu].filter(Boolean).join(" · ");
@@ -249,7 +249,7 @@ function render(d){
   const up = started? Math.floor((Date.now()-started.getTime())/3600000)+"h "+Math.floor(((Date.now()-started.getTime())%3600000)/60000)+"m" : "";
   const recover=d.transport&&(d.transport.recovering||d.transport.status_stale);
   $("hstate").textContent = (recover?"recovering · ":"")+up+" up · "+new Date().toLocaleTimeString();
-  $("dot").className="dot"+(recover?" wait":"");
+  $("mark").setAttribute("class","mark"+(recover?" wait":""));
 
   // aggregate
   const agg = s.aggShown;

@@ -10,6 +10,7 @@ function el(id){ return {
   get textContent(){return this._txt}, set textContent(v){this._txt=String(v)},
   get innerHTML(){return this._html}, set innerHTML(v){this._html=String(v)},
   get className(){return this._cls}, set className(v){this._cls=String(v)},
+  setAttribute(n,v){ if(n==="class") this._cls=String(v); }, getAttribute(n){ return n==="class"?this._cls:null },
   style:{}, title:"", clientWidth:300, clientHeight:34, width:0, height:0,
   getContext(){ return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},closePath(){},fill(){}} },
 };}
