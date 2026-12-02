@@ -118,8 +118,11 @@
   .therm>div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
   .therm .tv{font-family:var(--mono);font-size:17px;font-weight:600;margin-top:2px}
   .therm .tm{font-size:10.5px;color:var(--faint);font-family:var(--mono);margin-top:3px}
-  .cbar{height:6px;border-radius:3px;background:#0e1116;border:1px solid var(--line);overflow:hidden;margin-top:9px}
+  .cbar{height:6px;border-radius:3px;background:#0e1116;border:1px solid var(--line);overflow:hidden;margin-top:9px;position:relative}
   .cbar>i{display:block;height:100%;width:0%;background:var(--acc);transition:width .4s}
+  .cbar>i.warn{background:linear-gradient(90deg,rgba(245,165,36,.45),rgba(245,165,36,.95))}
+  .cbar .gaugelab{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--faint);font-family:var(--mono);display:none}
+  .card.decode .gaugelab{display:block}
 
   /* ── process cards ── */
   .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
@@ -313,6 +316,7 @@ const state = {
   online: false,
   bs: "idle",          // current body data-state
   sys: null,           // last good /sys payload (feeds the header)
+  turnTyp: null,       // EMA of observed decode duration (ms) — calibrates the pace gauge
 };
 const $ = id => document.getElementById(id);
 const fmt = n => n==null ? "–" : Math.round(n).toLocaleString("en-US");
@@ -348,7 +352,7 @@ function cardCreate(rec, r){
       '<span class="phase '+phaseKey(r.phase)+'" data-phase>'+r.phase+'</span>' +
     '</div>' +
     '<div class="crate"><span class="crv">–</span> <small>tok/s</small></div>' +
-    '<div class="cbar"><i></i></div>' +
+    '<div class="cbar"><i></i><span class="gaugelab" title="estimated turn progress — auto-calibrated from your finished turns">≈</span></div>' +
     '<div class="crow">' +
       '<div><div class="ck">prompt</div><div class="cv c-p">'+tok(r.prompt_tokens)+'</div></div>' +
       '<div><div class="ck">gen</div><div class="cv c-g">'+fmt(r.generated_tokens)+' / '+tok(r.max_new_tokens)+'</div></div>' +
@@ -369,7 +373,21 @@ function cardUpdate(rec, r, rate){
   if(crv) crv.textContent = (pk==="decode" && rate!=null) ? rate.toFixed(1) : "–";
   el.style.setProperty("--stripe", clamp(28/Math.max(1, rate||10), 0.35, 3)+"s");
   const bar = el.querySelector(".cbar > i");
-  if(bar) bar.style.width = (r.max_new_tokens>0 ? Math.min(100,100*r.generated_tokens/r.max_new_tokens) : 0)+"%";
+  if(bar){
+    let frac;
+    if(pk==="prefill"){
+      // real progress: how much of the prompt has been processed
+      frac = (r.prompt_tokens>0 && r.prompt_processed!=null) ? r.prompt_processed/r.prompt_tokens : 0.5;
+      bar.classList.add("warn");
+    } else {
+      // no true % for decode (model can stop any token): gauge elapsed time
+      // against a typical turn, EMA-calibrated from finished requests
+      bar.classList.remove("warn");
+      const typMs = state.turnTyp!=null ? state.turnTyp : 30000; // 30 s before calibration
+      frac = (r.age_ms||0)/typMs;
+    }
+    bar.style.width = (clamp(frac,0.04,1)*100).toFixed(1)+"%";
+  }
   const cv = el.querySelectorAll(".cv");
   if(cv.length===3){ cv[0].textContent = tok(r.prompt_tokens); cv[1].textContent = fmt(r.generated_tokens)+" / "+tok(r.max_new_tokens); cv[2].textContent = secs(r.age_ms); }
 }
@@ -434,6 +452,8 @@ function sample(d){
           state.ledger.push({label:rec.label, gen:rec.maxGen, avg: dt>0.5 ? rec.maxGen/dt : null});
           state.ledger = state.ledger.slice(-12);
           state.ledgerFlash = true;
+          const dur = rec.lastAgeMs-(rec.firstAgeMs||0);
+          if(dur>500) state.turnTyp = state.turnTyp==null ? dur : state.turnTyp*0.7+dur*0.3;
         }
         state.rates.delete(r.id);
         cardOut(rec);   // fade out the persistent node (no rebuild)

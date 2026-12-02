@@ -80,16 +80,18 @@ function mkEl(tag){
     querySelectorAll(sel){ return this._query(sel, false); },
     getContext(){ return {setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},closePath(){},fill(){},arc(){},setLineDash(){}}; },
     _classes(){ return classes; },
-    _match(sel){ return matchSel(this, sel, classes); },
+    _match(sel){ return matchBase(this, sel, this._classes()); },
     _query(sel, first){
       const out = [];
-      const walk = c => {
+      const parts = sel.split(/\s*>\s*/);
+      const walk = (c, chain) => {
         for(const ch of c._children){
-          if(matchSel(ch, sel, ch._classes())){ out.push(ch); if(first) return; }
-          walk(ch);
+          const chain2 = chain.concat([ch]);
+          if(matchParts(ch, parts, chain2)){ out.push(ch); if(first) return; }
+          walk(ch, chain2);
         }
       };
-      walk(this);
+      walk(this, [this]);
       return first ? (out[0]||null) : out;
     }
   };
@@ -113,7 +115,17 @@ function toEl(p){
   el._children = p.children.map(toEl);
   return el;
 }
-function matchSel(el, sel, classes){
+function matchParts(el, parts, chain){
+  // parts[last] must match el; parts[i] matches the i-th ancestor up from el
+  const n = parts.length;
+  if(chain.length < n) return false;
+  for(let i=0;i<n;i++){
+    const node = chain[chain.length - n + i];
+    if(!matchBase(node, parts[i], node._classes())) return false;
+  }
+  return true;
+}
+function matchBase(el, sel, classes){
   sel = sel.trim();
   // compound like .card:not(.out)
   let m = sel.match(/^([^.#:\[]+|\.[-\w]+|#[\w-]+|\[.*?\])(?::not\(\.[-\w]+\))?$/);
@@ -189,9 +201,11 @@ const mk = (outTok, wallMs, req) => ({
 });
 const reqA = {id:489, phase:"decode", priority:"normal", prompt_tokens:64, prompt_processed:64,
               generated_tokens:10, max_new_tokens:180, age_ms:120};
+const reqBpre = {id:489, phase:"prefill", priority:"normal", prompt_tokens:64, prompt_processed:32,
+                 generated_tokens:0, max_new_tokens:180, age_ms:60};
 const reqB = {id:489, phase:"decode", priority:"normal", prompt_tokens:64, prompt_processed:64,
               generated_tokens:23, max_new_tokens:180, age_ms:276};
-const queue = [mk(100,11000,reqA), mk(260,23000,reqB), mk(300,26000,null)];
+const queue = [mk(100,11000,reqA), mk(100,11000,reqBpre), mk(260,23000,reqB), mk(300,26000,null)];
 let sysCalls = 0;
 global.fetch = async url => {
   if (url === "/sys") { sysCalls++; return {ok:true, json:async()=>SYS_PAYLOAD}; }
@@ -222,20 +236,35 @@ const cardsEl = () => els["cards"];
   const live = () => cardsEl().querySelectorAll(".card:not(.out)");
   if (live().length !== 1) throw new Error("expected 1 live card, got "+live().length);
 
-  // sample B: updates the SAME node — no new creation (the flash regression)
+  // sample B (prefill): updates the SAME node, bar = real prefill progress 32/64 = 50%, amber
   await intervalFn(); await wait(10); pump(3, 50);
   if (CREATE_COUNT !== 1) throw new Error("card re-created on update (FLASH): "+CREATE_COUNT);
   if (live().length !== 1) throw new Error("live card count changed: "+live().length);
-  if (!/^13\.3$/.test(t("agg"))) throw new Error("agg: "+t("agg"));
   const card = live()[0];
   if (card.dataset.reqid !== "489") throw new Error("card reqid: "+card.dataset.reqid);
-  const crv = card.querySelector(".crv");
+  const bar = card.querySelector(".cbar > i");
+  if (!bar) throw new Error("bar node missing");
+  if (bar.style.width !== "50.0%") throw new Error("prefill bar not 50% (real prompt progress): "+bar.style.width);
+  if (!bar._classes().has("warn")) throw new Error("prefill bar not amber: "+bar._classes());
+  if (card._classes().has("queued")) throw new Error("prefill card should map to prefill phase, not queued");
+
+  // sample C (decode): bar becomes the pace gauge (age/typical), green, ≈ label present
+  await intervalFn(); await wait(10); pump(3, 50);
+  if (!/^13\.3$/.test(t("agg"))) throw new Error("agg: "+t("agg"));
+  if (CREATE_COUNT !== 1) throw new Error("card re-created (FLASH): "+CREATE_COUNT);
+  const card2 = live()[0];
+  if (card2 !== card) throw new Error("card node identity changed");
+  const bar2 = card2.querySelector(".cbar > i");
+  if (bar2.style.width !== "4.0%") throw new Error("decode gauge should be age/30000 clamped min: "+bar2.style.width);
+  if (bar2._classes().has("warn")) throw new Error("decode bar should be green, not amber");
+  if (!card2.querySelector(".gaugelab")) throw new Error("gauge ≈ label missing");
+  const crv = card2.querySelector(".crv");
   if (!crv || !/[\d.]+/.test(crv.textContent)) throw new Error("card rate: "+(crv&&crv.textContent));
-  const cv = card.querySelectorAll(".cv");
+  const cv = card2.querySelectorAll(".cv");
   if (cv.length !== 3) throw new Error("card cv count: "+cv.length);
   if (!/64/.test(cv[0].textContent)) throw new Error("card prompt cv: "+cv[0].textContent);
 
-  // sample C: finished → node gets .out (kept, fading), not destroyed
+  // sample D: finished → node gets .out (kept, fading), not destroyed
   await intervalFn(); await wait(10);
   if (CREATE_COUNT !== 1) throw new Error("card re-created on completion: "+CREATE_COUNT);
   if (live().length !== 0) throw new Error("finished card still live (should be .out): "+live().length);
