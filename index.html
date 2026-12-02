@@ -128,8 +128,18 @@
 
 <script>
 "use strict";
-// splash engine endpoint — change the port here if your serve uses one
-const ENGINE = "http://127.0.0.1:8000";
+// splash engine endpoint. The dashboard is served from the SAME Mac as splash,
+// so default to this page's own host on splash's port (8000). That works whether
+// the page is opened from the Mac itself (localhost/127.0.0.1) or over the LAN
+// (the Mac's IP) — the browser just talks to the same host either way.
+// Override a non-default host:port with ?engine=HOST:PORT in the page URL.
+function engineBase(){
+  const q = new URLSearchParams(location.search).get("engine");
+  if (q) return "http://" + q;
+  const host = location.hostname || "127.0.0.1";
+  return "http://" + host + ":8000";
+}
+const ENGINE = engineBase();
 const POLL_MS = 1000;
 const state = {
   prev: null,          // previous /status sample

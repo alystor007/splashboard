@@ -39,22 +39,27 @@ port). No API key needed — the page is served from the same machine.
 
 ### If splash listens on another port
 
-```sh
-python3 -c "import re,io; p=io.open('index.html').read(); io.open('index.html','w').write(p.replace('127.0.0.1:8000','127.0.0.1:8001'))"
-```
-(one place in the file, the fetch base)
+Pass it in the page URL — `http://127.0.0.1:8123/?engine=127.0.0.1:8001` —
+or edit the `engineBase()` default in `index.html` (one place).
 
 ### Reach it from another machine on the LAN
 
-splash serves a browser page only when you allow its origin — add to the
-splash plist `ProgramArguments` (then bootout + bootstrap):
+The page already derives the engine host from its own address, so just open
+`http://<mac-ip>:8123` from the cube — it will fetch
+`http://<mac-ip>:8000/status` automatically.
+
+The one required change is on the Mac: splash refuses cross-origin `/status`
+(403, `Origin` checked server-side) until the page's origin is allowed.
+Add to the splash launchd plist `ProgramArguments` (then `bootout` +
+`bootstrap`, or `launchctl kickstart -k`):
 
 ```
---allowed-origin  http://cube-host:8123
+--allowed-origin  http://<cube-host>:8123
 ```
 
-and point the page at the Mac's IP instead of `127.0.0.1` (same `sed`-style
-replace as above).
+(Use the port your page actually runs on; `--allowed-origin 'http://<cube-ip>:8123'`
+also works if you use a fixed IP.) The engine stays keyless on loopback; the
+flag only admits that one origin for the browser fetch.
 
 ### Run it as a service (optional)
 
