@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>splashboard</title>
+<style>
+  :root{
+    --bg:#0b0e11; --panel:#12161b; --panel2:#171c22; --line:#232a33;
+    --txt:#d7dee6; --dim:#8a97a5; --faint:#5c6875;
+    --grn:#42d392; --amb:#f5a524; --red:#f0564a; --blu:#5aa9e6; --violet:#b48ce8;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);
+    font:14px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
+
+  header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  header h1{font-size:17px;font-weight:650;margin:0;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:13px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--grn);display:inline-block;margin-right:6px;
+    box-shadow:0 0 8px var(--grn)}
+  .dot.bad{background:var(--red);box-shadow:0 0 8px var(--red)}
+  .dot.wait{background:var(--amb);box-shadow:0 0 8px var(--amb)}
+  .spacer{flex:1}
+
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media(max-width:860px){.grid{grid-template-columns:repeat(2,1fr)}}
+  .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
+  .tile .k{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--faint);margin-bottom:6px}
+  .tile .v{font-family:var(--mono);font-size:34px;font-weight:600;line-height:1.05}
+  .tile .v small{font-size:15px;color:var(--dim);font-weight:400}
+  .tile .m{font-size:12px;color:var(--dim);margin-top:6px}
+  canvas.spark{position:absolute;right:0;bottom:0;width:100%;height:34px;opacity:.5}
+
+  .bar{height:8px;border-radius:4px;background:#0e1216;border:1px solid var(--line);overflow:hidden;margin-top:8px}
+  .bar>i{display:block;height:100%;background:var(--blu);border-radius:4px;transition:width .5s}
+  .chip{display:inline-block;font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:20px;
+    padding:1px 9px;margin:2px 4px 0 0;background:var(--panel2);font-family:var(--mono)}
+  .chip b{color:var(--txt);font-weight:600}
+  .lane-dots{display:flex;gap:5px;margin-top:8px}
+  .lane-dots i{width:14px;height:14px;border-radius:4px;background:#0e1216;border:1px solid var(--line)}
+  .lane-dots i.on{background:var(--grn);border-color:var(--grn);box-shadow:0 0 8px rgba(66,211,146,.6)}
+
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:var(--faint);margin:22px 0 10px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card .head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .label{cursor:pointer;font-weight:650;font-size:15px;border-radius:6px;padding:0 6px}
+  .label:hover{background:var(--panel2)}
+  .rid{color:var(--faint);font-family:var(--mono);font-size:12px}
+  .phase{margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.6px;border-radius:20px;padding:2px 10px;font-family:var(--mono)}
+  .phase.decode{background:rgba(66,211,146,.15);color:var(--grn)}
+  .phase.prefill{background:rgba(90,169,230,.15);color:var(--blu)}
+  .phase.wait{background:rgba(245,165,36,.15);color:var(--amb)}
+  .phase.queued{background:#1a2027;color:var(--dim)}
+  .rate{font-family:var(--mono);font-size:30px;font-weight:600}
+  .rate small{font-size:13px;color:var(--dim)}
+  .card .row{display:flex;gap:0;margin-top:10px}
+  .card .cell{flex:1}
+  .card .cell .ck{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.8px}
+  .card .cell .cv{font-family:var(--mono);font-size:14px;margin-top:2px}
+  .empty{color:var(--faint);font-size:13.5px;padding:8px 2px}
+
+  .ledger{display:flex;flex-wrap:wrap;gap:6px}
+  .led{font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:8px;padding:4px 10px;color:var(--dim)}
+  .led b{color:var(--txt)}
+
+  details{margin-top:24px}
+  summary{cursor:pointer;color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:1.4px;user-select:none}
+  summary:hover{color:var(--txt)}
+  .eng{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
+  .eng div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .eng .ek{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.8px}
+  .eng .ev{font-family:var(--mono);font-size:14px;margin-top:3px}
+  .warn{color:var(--amb)} .badtxt{color:var(--red)} .ok{color:var(--grn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="dot" id="dot"></span>splashboard</h1>
+    <span class="sub" id="hmodel">…</span>
+    <span class="spacer"></span>
+    <span class="sub" id="hstate">connecting…</span>
+  </header>
+
+  <div class="grid">
+    <div class="tile">
+      <div class="k">decode · aggregate</div>
+      <div class="v"><span id="agg">–</span> <small>tok/s</small></div>
+      <div class="m" id="aggm">engine total, all lanes</div>
+      <canvas class="spark" id="spark" height="34"></canvas>
+    </div>
+    <div class="tile">
+      <div class="k">lanes · queue</div>
+      <div class="v"><span id="lanes">–</span> <small id="lanemax">/ –</small></div>
+      <div class="m" id="queue">–</div>
+      <div class="lane-dots" id="lanedots"></div>
+    </div>
+    <div class="tile">
+      <div class="k">kv cache</div>
+      <div class="v"><span id="kv">–</span> <small>G</small></div>
+      <div class="bar"><i id="kvbar" style="width:0%"></i></div>
+      <div class="m"><span class="chip">hit <b id="kvh">–</b></span><span class="chip">mem <b id="mem">–</b></span></div>
+    </div>
+    <div class="tile">
+      <div class="k">latency</div>
+      <div class="v" style="font-size:24px;line-height:1.3"><span id="ttft">–</span> <small>ttft p50</small><br>
+        <span id="itl">–</span> <small>itl p50</small></div>
+      <div class="m" id="health">–</div>
+    </div>
+  </div>
+
+  <h2>sessions <span class="sub" style="text-transform:none;letter-spacing:0">(one card per in-flight request — click a name to rename)</span></h2>
+  <div class="cards" id="cards"><div class="empty">idle — no active requests</div></div>
+
+  <h2>finished (this page)</h2>
+  <div class="ledger" id="ledger"><span class="empty">nothing yet</span></div>
+
+  <details>
+    <summary>engine</summary>
+    <div class="eng" id="eng"></div>
+  </details>
+</div>
+
+<script>
+"use strict";
+// splash engine endpoint — change the port here if your serve uses one
+const ENGINE = "http://127.0.0.1:8000";
+const POLL_MS = 1000;
+const state = {
+  prev: null,          // previous /status sample
+  rates: new Map(),    // req id -> live tok/s (smoothed)
+  labels: new Map(),   // req id -> display label
+  nextS: 1,
+  seen: new Map(),     // req id -> {label, maxGen, firstAgeMs, lastAgeMs, lastGen, finished}
+  hist: [],            // aggregate tok/s history for sparkline
+  histCap: 180,
+  ledger: [],          // finished requests shown in the ledger
+  online: false,
+};
+const $ = id => document.getElementById(id);
+const fmt = n => n==null ? "–" : Math.round(n).toLocaleString("en-US");
+const G = b => b==null ? "–" : (b/2**30).toFixed(1);
+const MB = b => b==null ? "–" : (b/2**20).toFixed(0);
+const secs = ms => ms==null ? "–" : (ms/1000).toFixed(ms<10000?1:0)+"s";
+const tok = t => t==null ? "–" : (t>=1e6 ? (t/1e6).toFixed(2)+"M" : t>=1e3 ? (t/1e3).toFixed(1)+"k" : String(t));
+
+function phaseClass(p){
+  if(p==="decode") return "decode";
+  if(p==="prefill") return "prefill";
+  if(p==="queued") return "queued";
+  return "wait";
+}
+function ensureLabel(id){
+  if(!state.labels.has(id)){
+    state.labels.set(id, "S"+state.nextS++);
+  }
+  if(!state.seen.has(id)) state.seen.set(id,{label:state.labels.get(id),maxGen:0,lastAgeMs:0,lastGen:0});
+  return state.seen.get(id);
+}
+function labelInput(id){
+  const rec = state.seen.get(id);
+  const cur = rec ? rec.label : ("S"+state.nextS);
+  const v = prompt("Session name", cur);
+  if(v && v.trim()){
+    state.labels.set(id, v.trim());
+    if(rec) rec.label = v.trim();
+    render();
+  }
+}
+
+function sample(d){
+  // aggregate rate from the engine's cumulative decode counter (robust across restarts of a poll)
+  let agg = null;
+  if(state.prev && d.metrics && state.prev.metrics){
+    const a = d.metrics.decode_output_tokens, p = state.prev.metrics.decode_output_tokens;
+    const w = d.metrics.decode_wall_ms, pw = state.prev.metrics.decode_wall_ms;
+    if(a!=null && p!=null && a>p && w>pw && (w-pw)>0) agg = (a-p)/((w-pw)/1000);
+  }
+  if(agg!=null){ state.hist.push(agg); if(state.hist.length>state.histCap) state.hist.shift(); }
+  state.aggShown = agg;
+
+  const active = new Set();
+  for(const r of (d.active_requests||[])){
+    active.add(r.id);
+    const rec = ensureLabel(r.id);
+    // per-request live rate from generated_tokens delta over age delta
+    if(r.generated_tokens>rec.maxGen){ rec.maxGen = r.generated_tokens; }
+    if(state.prev){
+      const pr = (state.prev.active_requests||[]).find(x=>x.id===r.id);
+      if(pr && r.age_ms>pr.age_ms){
+        const dt=(r.age_ms-pr.age_ms)/1000, dg=r.generated_tokens-pr.generated_tokens;
+        if(dg>0 && dt>0.05){
+          const inst=dg/dt;
+          const old=state.rates.get(r.id);
+          state.rates.set(r.id, old==null ? inst : old*0.6+inst*0.4);
+        }
+      }
+    }
+    rec.lastAgeMs=r.age_ms; rec.lastGen=r.generated_tokens;
+  }
+  // detect finished: was in prev, gone now
+  if(state.prev){
+    for(const r of (state.prev.active_requests||[])){
+      if(!active.has(r.id)){
+        const rec = state.seen.get(r.id)||ensureLabel(r.id);
+        if(!rec.finished && rec.maxGen>0){
+          rec.finished=true;
+          const dt=(rec.lastAgeMs-(rec.firstAgeMs||0))/1000;
+          state.ledger.push({label:rec.label, gen:rec.maxGen, avg: dt>0.5 ? rec.maxGen/dt : null});
+          state.ledger = state.ledger.slice(-12);
+        }
+        state.rates.delete(r.id);
+      }
+    }
+  }
+  // record first sight age
+  for(const r of (d.active_requests||[])){
+    const rec=state.seen.get(r.id);
+    if(rec && rec.firstAgeMs===undefined) rec.firstAgeMs=r.age_ms||0;
+  }
+  state.prev = d;
+}
+
+function render(d){
+  const s=state;
+  // header
+  $("dot").className = "dot"+(s.online?"":" bad");
+  const model = d.instance ? d.instance.model.replace("unsloth/Qwen3.8-27B-GGUF:","Qwen3.8-27B ") : "";
+  const gpu = d.memory_plan&&d.memory_plan.device ? d.memory_plan.device.device_name : "";
+  $("hmodel").textContent = [model,gpu].filter(Boolean).join(" · ");
+  if(!s.online){ $("hstate").textContent="unreachable"; return; }
+  const started=d.instance? new Date(d.instance.started_at*1000):null;
+  const up = started? Math.floor((Date.now()-started.getTime())/3600000)+"h "+Math.floor(((Date.now()-started.getTime())%3600000)/60000)+"m" : "";
+  const recover=d.transport&&(d.transport.recovering||d.transport.status_stale);
+  $("hstate").textContent = (recover?"recovering · ":"")+up+" up · "+new Date().toLocaleTimeString();
+  $("dot").className="dot"+(recover?" wait":"");
+
+  // aggregate
+  const agg = s.aggShown;
+  $("agg").textContent = agg==null ? "–" : Math.round(agg);
+  drawSpark();
+  $("aggm").textContent = "engine total · peak "+(s.hist.length?Math.round(Math.max(...s.hist))+" tok/s":"–");
+
+  // lanes + queue
+  const lanes = d.state? d.state.active_lanes : null;
+  const maxL = d.memory_plan&&d.memory_plan.budget? d.memory_plan.budget.maximum_batch_width : null;
+  $("lanes").textContent = lanes==null?"–":lanes;
+  $("lanemax").textContent = "/"+(maxL==null?"–":maxL);
+  let dots="";
+  for(let i=0;i<(maxL||0);i++) dots+=`<i class="${i<lanes?"on":""}"></i>`;
+  $("lanedots").innerHTML = dots||"";
+  const q = d.scheduler||{};
+  const waiting = (q.queued||0)+(q.waiting_resources||0)+(q.waiting_prefix||0)+(q.waiting_mask||0);
+  const oldest = d.admission? d.admission.oldest_wait_ms : null;
+  $("queue").innerHTML = waiting>0
+    ? `<span class="warn">${waiting} waiting</span> · oldest ${secs(oldest)}`
+    : (lanes>0? "all lanes clear" : "idle");
+
+  // kv + memory
+  const kvA=d.kv? d.kv.active_bytes:null, kvC=d.memory_plan&&d.memory_plan.budget? d.memory_plan.budget.kv_capacity_bytes:null;
+  if(kvA!=null&&kvC){ $("kv").textContent=G(kvA); $("kvbar").style.width=Math.min(100,100*kvA/kvC)+"%"; $("kvbar").title=G(kvC)+" G capacity"; }
+  else $("kv").textContent="–";
+  $("kvh").textContent = d.cache&&d.cache.token_hit_rate!=null? (100*d.cache.token_hit_rate).toFixed(0)+"%" : "–";
+  const memA=d.memory_actual? d.memory_actual.current_bytes:null, memH=d.memory_plan&&d.memory_plan.budget? d.memory_plan.budget.hard_budget_bytes:null;
+  $("mem").textContent = (memA!=null&&memH)? G(memA)+" / "+G(memH)+" G" : "–";
+
+  // latency + health
+  const m=d.metrics||{};
+  $("ttft").textContent = m.ttft_ms? secs(m.ttft_ms.p50) : "–";
+  $("itl").textContent  = m.itl_ms? secs(m.itl_ms.p50) : "–";
+  const warns=[];
+  if(d.memory_pressure&&d.memory_pressure!=="nominal") warns.push(`mem:${d.memory_pressure}`);
+  if(d.thermal_state&&d.thermal_state!=="nominal") warns.push(`thermal:${d.thermal_state}`);
+  if(warns.length){ $("health").innerHTML=`<span class="warn">${warns.join(" · ")}</span>`; }
+  else $("health").innerHTML=`<span class="ok">nominal</span> · ${d.ready?"ready":"not ready"}`;
+
+  // session cards
+  const act=d.active_requests||[];
+  if(!act.length){
+    $("cards").innerHTML='<div class="empty">idle — no active requests</div>';
+  } else {
+    const order={decode:0,prefill:1,queued:2};
+    const sorted=[...act].sort((a,b)=>(order[a.phase]!=null?order[a.phase]:3)-(order[b.phase]!=null?order[b.phase]:3));
+    $("cards").innerHTML = sorted.map(r=>{
+      const rec=s.seen.get(r.id)||ensureLabel(r.id);
+      const rate=s.rates.get(r.id);
+      const p=Math.min(100, r.max_new_tokens>0? 100*r.generated_tokens/r.max_new_tokens : 0);
+      return `<div class="card">
+        <div class="head">
+          <span class="label" onclick="labelInput(${r.id})" title="click to rename">${rec.label}</span>
+          <span class="rid">#${r.id}</span>
+          <span class="phase ${phaseClass(r.phase)}">${r.phase}</span>
+        </div>
+        <div class="rate">${rate==null?"–":Math.round(rate)} <small>tok/s</small></div>
+        <div class="bar"><i style="width:${p}%;background:${r.phase==="decode"?"var(--grn)":"var(--blu)"}"></i></div>
+        <div class="row">
+          <div class="cell"><div class="ck">prompt</div><div class="cv">${tok(r.prompt_tokens)}</div></div>
+          <div class="cell"><div class="ck">gen</div><div class="cv">${fmt(r.generated_tokens)} / ${tok(r.max_new_tokens)}</div></div>
+          <div class="cell"><div class="ck">age</div><div class="cv">${secs(r.age_ms)}</div></div>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  // ledger
+  if(!s.ledger.length) $("ledger").innerHTML='<span class="empty">nothing yet</span>';
+  else $("ledger").innerHTML = s.ledger.map(l=>
+    `<span class="led"><b>${l.label}</b> · ${l.avg? Math.round(l.avg)+" tok/s":"–"} · ${fmt(l.gen)} tok</span>`).join("");
+
+  // engine details
+  const e=(k,v)=>`<div><div class="ek">${k}</div><div class="ev">${v}</div></div>`;
+  let html="";
+  html+=e("ttft p95", m.ttft_ms? secs(m.ttft_ms.p95):"–");
+  html+=e("itl p95",  m.itl_ms?  secs(m.itl_ms.p95):"–");
+  html+=e("draft accept", m.draft_acceptance_rate!=null? (100*m.draft_acceptance_rate).toFixed(0)+"%":"–");
+  html+=e("kv cap", kvC? G(kvC)+" G · "+tok(kvC? (d.memory_plan.budget.kv_capacity_tokens):null)+" tok":"–");
+  html+=e("mem peak", d.memory_actual? G(d.memory_actual.peak_bytes)+" G":"–");
+  const rq=d.requests||{};
+  html+=e("requests", `${fmt(rq.submitted)} in · ${fmt(rq.completed)} ok · <span class="${rq.failed?"badtxt":""}">${fmt(rq.failed)} fail</span> · ${fmt(rq.cancelled)} cancel`);
+  html+=e("scheduler", `prefill ${q.prefilling||0} · decode ${q.decoding||0} · terminal ${q.terminal||0}`);
+  html+=e("admission", `${d.admission? d.admission.waiting:0} waiting · suspended ${d.admission? d.admission.suspended:0}`);
+  html+=e("disk cache", d.disk? G(d.disk.used_bytes)+" / "+G(d.disk.limit_bytes)+" G":"–");
+  html+=e("transport", d.transport? `${d.transport.restarts} restarts${d.transport.recovering?" · <span class='warn'>recovering</span>":""}`:"–");
+  $("eng").innerHTML=html;
+}
+
+function drawSpark(){
+  const c=$("spark"), ctx=c.getContext("2d");
+  const W=c.width=c.clientWidth*devicePixelRatio, H=c.height=34*devicePixelRatio;
+  ctx.clearRect(0,0,W,H);
+  const h=state.hist; if(h.length<2) return;
+  const max=Math.max(20,...h);
+  ctx.beginPath();
+  h.forEach((v,i)=>{
+    const x=i/(state.histCap-1)*W, y=H-(v/max)*(H-4)-2;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  });
+  ctx.strokeStyle="#42d392"; ctx.lineWidth=1.5*devicePixelRatio; ctx.stroke();
+  ctx.lineTo((h.length-1)/(state.histCap-1)*W,H); ctx.lineTo(0,H); ctx.closePath();
+  ctx.fillStyle="rgba(66,211,146,.12)"; ctx.fill();
+}
+
+async function tick(){
+  let d;
+  try{
+    const r=await fetch(ENGINE+"/status",{cache:"no-store"});
+    if(!r.ok) throw new Error(r.status);
+    d=await r.json();
+    state.online=true;
+  }catch(e){
+    state.online=false;
+    render({});
+    return;
+  }
+  sample(d);
+  render(d);
+}
+tick();
+setInterval(tick, POLL_MS);
+</script>
+</body>
+</html>
