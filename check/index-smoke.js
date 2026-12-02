@@ -11,6 +11,7 @@ function el(id){ return {
   get innerHTML(){return this._html}, set innerHTML(v){this._html=String(v)},
   get className(){return this._cls}, set className(v){this._cls=String(v)},
   setAttribute(n,v){ if(n==="class") this._cls=String(v); }, getAttribute(n){ return n==="class"?this._cls:null },
+  get nextElementSibling(){ return el(id+":sib"); },
   style:{}, title:"", clientWidth:300, clientHeight:34, width:0, height:0,
   getContext(){ return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},closePath(){},fill(){}} },
 };}
@@ -19,6 +20,22 @@ global.document={ getElementById:id=>els[id]||(els[id]=el(id)) };
 // page is served from the Mac's LAN IP; engine base should derive to <that>:8000
 global.location={ hostname:"192.168.1.37", search:"" };
 global.devicePixelRatio=1; global.prompt=()=>null; global.window=global;
+
+// ---- fake /sys (serve.py contract) ----
+const SYS_PAYLOAD = {
+  ok:true, ts:123,
+  system:{model:"Apple M5 Max",core_count:"18",p_core_count:"12",s_core_count:"6",gpu_core_count:"40"},
+  cpu:{percent:2.36435,p:66.344,s:1.267,e:0,
+       cores:[{i:0,t:"p",p:14.81},{i:1,t:"p",p:9.39},{i:11,t:"p",p:0.41},
+              {i:12,t:"s",p:1.22},{i:13,t:"s",p:1.63},{i:17,t:"s",p:0}]},
+  gpu:{percent:99.85015,freq_mhz:1619},
+  mem:{used_gb:57.142857,total_gb:64,swap_used_gb:12.48779,swap_total_gb:13,compressed_gb:3.34,
+       pressure_level:1,pressure_approx:27.467},
+  dram:{read_gbs:66.58784,write_gbs:15.76266,combined_gbs:82.35049},
+  power:{total_w:159.13517,gpu_w:94.66902,cpu_w:1.59745,dram_w:3.22361,ane_w:0,system_w:59.64508},
+  temp:{soc_c:79.229,gpu_c:79.229,thermal:0},
+  fans:[{id:0,rpm:2144},{id:1,rpm:2144}],
+};
 
 // ---- fake engine: 3 snapshots ----
 // decode counter: A=100tok/11000ms, B=260tok/23000ms, C=300tok/26000ms
@@ -44,15 +61,33 @@ const reqA={id:489,phase:"decode",priority:"normal",prompt_tokens:64,prompt_proc
 const reqB={id:489,phase:"decode",priority:"normal",prompt_tokens:64,prompt_processed:64,generated_tokens:23,max_new_tokens:180,age_ms:276};
 const queue=[mk(100,11000,reqA), mk(260,23000,reqB), mk(300,26000,null)];
 let last=queue[queue.length-1];
-global.fetch=async url=>{ if(!url.startsWith("http://192.168.1.37:8000")) throw new Error("bad base (expected derived host:port): "+url);
-  const s=queue.length?queue.shift():last; return {ok:true, json:async()=>s}; };
-let intervalFn=null; global.setInterval=(fn)=>{intervalFn=fn;return 1}; global.clearInterval=()=>{};
+let sysCalls=0;
+global.fetch=async url=>{
+  if(url==="/sys"){ sysCalls++; return {ok:true, json:async()=>SYS_PAYLOAD}; }
+  if(!url.startsWith("http://192.168.1.37:8000")) throw new Error("bad base (expected derived host:port): "+url);
+  const s=queue.length?queue.shift():last; return {ok:true, json:async()=>s};
+};
+// page registers two intervals (engine tick, then sysTick); keep the FIRST.
+let intervalFn=null; global.setInterval=(fn)=>{ if(intervalFn===null) intervalFn=fn; return 1; };
+global.clearInterval=()=>{};
 
 eval(m[1]);
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
 (async()=>{
   await wait(30);
+
+  // sys tile (auto sysTick at eval time consumed the fake /sys)
+  const sysgpu=els["sys-gpu"].textContent;
+  if(!/^99\.[89]$/.test(sysgpu)) throw new Error("sys gpu not rendered: "+sysgpu);
+  if(els["sys-gpumhz"].textContent!=="1,619") throw new Error("sys mhz fmt: "+els["sys-gpumhz"].textContent);
+  if(!els["sys-cores"].innerHTML.includes("t-s")) throw new Error("sys cores: no S-core class");
+  if(!/64/.test(els["sys-memtot"].textContent)) throw new Error("sys mem total: "+els["sys-memtot"].textContent);
+  if(!/^82$/.test(els["sys-bw"].textContent)) throw new Error("sys bw: "+els["sys-bw"].textContent);
+  if(!/^159$/.test(els["sys-pow"].textContent)) throw new Error("sys power: "+els["sys-pow"].textContent);
+  if(!/Apple M5 Max/.test(els["syshead"].textContent)) throw new Error("sys head: "+els["syshead"].textContent);
+  if(!/Nominal/.test(els["sys-therm"].innerHTML)) throw new Error("sys therm: "+els["sys-therm"].innerHTML);
+  if(sysCalls<1) throw new Error("sys fetch never called");
 
   // auto tick at eval time already consumed sample A.
   // manual #1 -> sample B (per-request rate now computable, aggregate now computable)

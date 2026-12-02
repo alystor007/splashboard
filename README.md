@@ -1,107 +1,113 @@
 # splashboard
 
-One-file live dashboard for the incoai **splash** engine (`splash serve`).
-No build, no server, no dependencies: a single `index.html` that polls the
-engine's `GET /status` once per second and renders it.
+Live dashboard for the incoai **splash** engine (`splash serve`) on Apple
+Silicon, plus a **system** section for the host machine. Two self-contained
+pages + one tiny stdlib sidecar. No framework, no build step.
 
-## What it shows (only what matters)
+## What it shows
 
-- **decode · aggregate** — engine total tok/s (from the cumulative decode
-  counter, so it is exact, not a sum of estimates) + 3-minute sparkline + peak.
-- **lanes · queue** — active lanes vs the planned lane count (green dots),
-  waiting requests and how long the oldest has waited.
-- **kv cache** — active KV GB vs capacity (bar), prompt-token cache hit rate,
-  Metal memory used vs the `--max-memory` cap.
-- **latency** — TTFT and inter-token p50, plus memory-pressure / thermal
-  warnings.
-- **sessions** — one card per *in-flight request*: live per-request tok/s
-  (delta of `generated_tokens`), phase, prompt size, generated/max, age.
-  Each request is auto-named S1, S2, … in start order — **click a name to
-  rename it** (e.g. `CASE`, `tars`) so you can see which session is which.
-  A finished-request ledger (avg tok/s, total tokens) sits below.
+### Engine (from splash `GET /status`, cross-origin, 1 s poll)
+- **decode · aggregate** — engine total tok/s (delta of the cumulative decode
+  counter, so it is exact, not a sum of estimates) + sparkline + peak.
+- **lanes · queue** — active lanes vs planned, waiting requests, oldest wait.
+- **kv cache** — active KV vs capacity, prompt-token hit rate, Metal memory
+  used vs the `--max-memory` cap.
+- **latency** — TTFT + inter-token p50, memory-pressure / thermal warnings.
+- **sessions** — one card per *in-flight request*: live tok/s, phase,
+  prompt/gen/max, age. Auto-named S1, S2, … — **click a name to rename it**
+  (e.g. `CASE`, `tars`). Finished-request ledger (avg tok/s, tokens) below.
 - **engine** (collapsed) — p95s, draft acceptance, request totals,
-  scheduler/admission counts, disk cache use, engine restarts.
+  scheduler/admission, disk cache, restarts.
 
-Honest limit: the engine's API has no client identity. Cards are per-request
+### System (from mactop, via the sidecar's `/sys`, 2 s poll)
+- **GPU** — %, MHz, watts.
+- **CPU** — total %, P-core / S-core split, per-core grid.
+- **RAM** — used/total, swap, memory pressure.
+- **mem bandwidth** — combined GB/s + read/write split.
+- **power** — total watts + cpu/gpu/dram/ane split.
+- **thermals & fans** (collapsed) — SoC/GPU temps, thermal state, fan RPMs.
+
+Honest limit: the engine API has no client identity. Cards are per-request
 (exact); per-session is inferred from start order + your rename labels.
 
-## Deploy (on the Mac that runs splash)
+## Files
+
+| file | what |
+|---|---|
+| `index.html` | The live dashboard (engine + system). |
+| `mockup.html` | "Direction A — instrument / engine room" concept. Fake data only, demo bar drives engine states. System section simulated off real M5 Max numbers. |
+| `serve.py` | The sidecar (stdlib only). Serves the static files **and** `/sys`. Runs `mactop --headless --count 0 -p 2112` as a child, reads mactop's built-in Prometheus exporter on `127.0.0.1:2112`, converts to compact JSON. Each browser poll is a cache read of mactop's own 2 s sampling clock — no per-request sweeps. Reuses an existing exporter on the port if one is already up. |
+| `logo/` | `generate.py` (parametric SVG mark), `logo.svg`, `icon-uri.txt` (base64 favicon data URI). |
+| `check/` | Headless verification (see below). |
+
+## Deploy (the splash Mac)
+
+Replaces `python3 -m http.server 8123`. One process, one port, one launchd entry:
 
 ```sh
-git clone https://192.168.1.105:30008/alystor/splashboard.git   # -k if the cert is self-signed
-cd splashboard
-python3 -m http.server 8123
-# open http://127.0.0.1:8123 in the Mac's browser
+python3 /path/to/splashboard/serve.py 8123
+# open http://127.0.0.1:8123
 ```
 
-That's it. The page talks to `http://127.0.0.1:8000/status` (splash default
-port). No API key needed — the page is served from the same machine.
+launchd plist: `ProgramArguments` → `python3 <repo>/serve.py 8123`, then
+reload (`launchctl bootout`/`bootstrap` or `kickstart -k`). The old
+`http.server` line goes away.
+
+Requirements on the Mac: `mactop` on `PATH` (brew), and splash's
+`--allowed-origin http://localhost:8123` (still required for the
+cross-origin `/status` fetch — see below).
 
 ### If splash listens on another port
-
-Pass it in the page URL — `http://127.0.0.1:8123/?engine=127.0.0.1:8001` —
-or edit the `engineBase()` default in `index.html` (one place).
+`http://127.0.0.1:8123/?engine=127.0.0.1:8001` — or edit `engineBase()` in
+`index.html` (one place).
 
 ### Reach it from another machine on the LAN
+The page derives the engine host from its own address, so open
+`http://<mac-ip>:8123` and it fetches `http://<mac-ip>:8000/status`
+automatically. The required Mac-side change is unchanged: splash refuses
+cross-origin `/status` until the page's origin is allowed — add
+`--allowed-origin http://<origin>:8123` to splash's plist `ProgramArguments`.
+(`/sys` is same-origin, so it needs no CORS.)
 
-The page already derives the engine host from its own address, so just open
-`http://<mac-ip>:8123` from the cube — it will fetch
-`http://<mac-ip>:8000/status` automatically.
-
-The one required change is on the Mac: splash refuses cross-origin `/status`
-(403, `Origin` checked server-side) until the page's origin is allowed.
-Add to the splash launchd plist `ProgramArguments` (then `bootout` +
-`bootstrap`, or `launchctl kickstart -k`):
-
-```
---allowed-origin  http://<cube-host>:8123
-```
-
-(Use the port your page actually runs on; `--allowed-origin 'http://<cube-ip>:8123'`
-also works if you use a fixed IP.) The engine stays keyless on loopback; the
-flag only admits that one origin for the browser fetch.
-
-### Run it as a service (optional)
-
+### Run it as a service
 ```sh
-sudo launchctl submit -l local.splashboard -- /usr/bin/python3 -m http.server 8123 --bind 127.0.0.1 --directory /path/to/splashboard
+sudo launchctl submit -l local.splashboard -- /usr/bin/python3 /path/to/splashboard/serve.py 8123
 ```
 
-## Fields used
+### Sidecar knobs (env vars on the launchd job)
+| var | default | meaning |
+|---|---|---|
+| `MACTOP` | `1` | `0` = plain static server; `/sys` → 503 "telemetry disabled" |
+| `MACTOP_BIN` | `mactop` | binary path if not on `PATH` |
+| `MACTOP_PROM_PORT` | `2112` | mactop exporter port |
+| `MACTOP_INTERVAL_MS` | `2000` | mactop sample cadence |
 
-All from `GET /status` (schema_version 8): `active_requests[]`
-(`id`, `phase`, `prompt_tokens`, `generated_tokens`, `max_new_tokens`,
-`age_ms`), `state.active_lanes`, `memory_plan.budget.maximum_batch_width` /
-`kv_capacity_bytes` / `hard_budget_bytes`, `kv.active_bytes`, `metrics`
-(`decode_output_tokens`, `decode_wall_ms`, `ttft_ms`, `itl_ms`,
-`draft_acceptance_rate`), `admission`, `scheduler`, `cache.token_hit_rate`,
-`memory_actual`, `memory_pressure`, `thermal_state`, `transport`,
-`instance`.
+### `/sys` JSON contract (null-safe on the page)
+`{ok, ts, system{model,core_count,...}, cpu{percent,p,s,e,cores[{i,t,p}]},
+gpu{percent,freq_mhz}, mem{used_gb,total_gb,swap_used_gb,swap_total_gb,
+compressed_gb,pressure_level,pressure_approx},
+dram{read_gbs,write_gbs,combined_gbs}, power{total_w,gpu_w,cpu_w,dram_w,
+ane_w,system_w}, temp{soc_c,gpu_c,thermal}, fans[{id,rpm}]}`
+`ok:false` → HTTP 503; page shows "mactop offline".
 
 ## Logo + favicon
-
-`logo/` holds the oscilloscope-pulse mark (the "engine fires" metaphor):
-`logo.svg` is the source, `logo/generate.py` the parametric generator
-(edit the constants at the top, re-run to re-emit + regenerate the data URI
-in `logo/icon-uri.txt`). The favicon is inlined as a `data:` URI in both
-`index.html` and `mockup.html` so the page stays a single file with zero
-external asset requests.
-
-`mockup.html` is the "Direction A — instrument / engine room" redesign
-concept (fake data + a demo bar to drive the states). It is NOT the live
-dashboard — `index.html` is.
+`logo/` holds the oscilloscope-pulse mark ("engine fires"): `logo.svg` is the
+source, `logo/generate.py` the parametric generator. The favicon is inlined
+as a `data:` URI in both pages — single-file, zero external asset requests.
 
 ## Checks (no browser needed)
-
-`check/` is the headless verification suite — it proves logic, not pixels.
-After any edit, run from `check/`:
-
 ```sh
 cd check && npm install          # once; pulls @napi-rs/canvas
-node index-smoke.js              # live-dashboard logic (fetch math, cards, ledger)
+node serve-smoke.js              # serve.py end-to-end (fake mactop exporter)
+node index-smoke.js              # live-dashboard logic (engine + sys tiles)
 node mockup-smoke.js             # mockup sim (spawn/drain, states, ledger)
-node raster.mjs && node small.mjs  # re-render logo contact sheets (sheet.png, small-zoom.png)
+node raster.mjs && node small.mjs  # re-render logo contact sheets
 ```
+The raster step re-pulls geometry from `logo/generate.py`, so it double-checks
+the mark at 16/32/64px after any logo edit.
 
-The raster step re-pulls the real geometry from `logo/generate.py`, so it
-double-checks the mark at 16/32/64px after any logo edit.
+## Mirror
+NAS Gitea `alystor/splashboard`, branch `master`
+(`https://192.168.1.105:30008/alystor/splashboard.git`). Push with
+`git -c http.sslVerify=false` (expired NAS cert; the `GIT_SSL_NO_VERIFY` env
+var is ignored by this box's git).
