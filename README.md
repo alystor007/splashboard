@@ -111,13 +111,10 @@ All plist env vars go in the `EnvironmentVariables` dict, then `bootout`
 
 ### API key (splash running with `--api-key`)
 
-**Pending** — `--api-key` keys every route but the chat page, `/health`
-and `/ready` (including `/status`), so with a key set the engine section
-shows "engine offline" (system tiles unaffected). Planned fix: a
-`serve.py` proxy that carries `Authorization: Bearer *** server-side
-(key in the plist's `SPLASH_API_KEY` env, never reaches the browser).
+**Pending** — splash running with `--api-key` is not supported yet
+(engine section shows "engine offline").
 
-**Stopgap until then (trusted loopback/LAN only):** in `index.html`, add
+**Stopgap (trusted loopback/LAN only):** in `index.html`, add
 `const KEY = "paste-key";` after line 310, and replace line 762
 
 ```js
@@ -130,8 +127,8 @@ with
 const r=await fetch(ENGINE+"/status",{cache:"no-store",headers:{Authorization:"***"+KEY}});
 ```
 
-The key then sits in page source and the network tab for anyone who can
-open the page — treat the dashboard as unauthenticated for it.
+The key is readable from page source and the network tab by anyone who
+can open the page.
 
 ### Reach it from another machine on the LAN
 
