@@ -111,24 +111,27 @@ All plist env vars go in the `EnvironmentVariables` dict, then `bootout`
 
 ### API key (splash running with `--api-key`)
 
-`--api-key` keys every route but the chat page, `/health` and `/ready` —
-including `/status`. With a key set the engine section degrades to
-"engine offline" (system section unaffected).
+**Pending** — `--api-key` keys every route but the chat page, `/health`
+and `/ready` (including `/status`), so with a key set the engine section
+shows "engine offline" (system tiles unaffected). Planned fix: a
+`serve.py` proxy that carries `Authorization: Bearer *** server-side
+(key in the plist's `SPLASH_API_KEY` env, never reaches the browser).
 
-Do **not** put the key in `index.html`: a browser fetch carries it as a
-header, visible in page source and the network tab to anyone who opens
-the dashboard. Two options:
+**Stopgap until then (trusted loopback/LAN only):** in `index.html`, add
+`const KEY = "paste-key";` after line 310, and replace line 762
 
-1. **Sidecar proxy (recommended, not yet implemented)** — `serve.py`
-   fetches `/status` server-side with `Authorization: Bearer *** and
-   re-exposes it same-origin; the page points `engineBase()` at its own
-   origin. Key lives in the plist `EnvironmentVariables`
-   (`SPLASH_API_KEY`), never reaches the browser. Needs a small addition
-   to `serve.py` before it works.
-2. **Inline (trusted loopback/LAN only)** — add
-   `headers: { Authorization: "***" + KEY }` to the `/status` fetch in
-   `index.html`. Works, but anyone who can open the page has the key —
-   treat the dashboard as unauthenticated for it.
+```js
+const r=await fetch(ENGINE+"/status",{cache:"no-store"});
+```
+
+with
+
+```js
+const r=await fetch(ENGINE+"/status",{cache:"no-store",headers:{Authorization:"***"+KEY}});
+```
+
+The key then sits in page source and the network tab for anyone who can
+open the page — treat the dashboard as unauthenticated for it.
 
 ### Reach it from another machine on the LAN
 
