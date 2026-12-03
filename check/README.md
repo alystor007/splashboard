@@ -15,15 +15,12 @@ double-checks the mark at 16/32/64px after any logo edit.
 
 ## Push to NAS Gitea
 
-Mirror: `https://192.168.1.105:30008/alystor/splashboard.git`
-(branch `master`).
-
 - `splashboard-push.sh` — one-shot: create repo + push + verify
   (ls-remote).
 - `splashboard-push2.sh` — plain commit + push.
 
-Both read the token from `/opt/data/home/.nas_gitea_token` and never
-echo it.
-
-The NAS cert is expired: push with `git -c http.sslVerify=false` —
-the `GIT_SSL_NO_VERIFY` env var is ignored by this box's git.
+Both hardcode the mirror URL and read the Gitea token from a local
+file (never echo it). The mirror's TLS cert is expired, so they push
+with verification disabled — if you push by hand, use
+`git -c http.sslVerify=false` (the `GIT_SSL_NO_VERIFY` env var is
+ignored by this box's git).

@@ -28,7 +28,7 @@ If splash runs with an API key, read **API key** in section 5 first.
 ## 2. Run it (manual test)
 
 ```sh
-python3 /Users/alystor/Gitea/splashboard/serve.py 8123
+python3 /path/to/splashboard/serve.py 8123
 # open http://127.0.0.1:8123
 ```
 
@@ -50,16 +50,16 @@ splashboard/
 
 ## 4. Run as a service (LaunchAgent)
 
-Plist: `~/Library/LaunchAgents/com.alystor.splashboard.plist`
+Plist: `~/Library/LaunchAgents/com.splashboard.plist`
 
 ```sh
-launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.alystor.splashboard.plist  # start
-launchctl bootout   gui/$UID/com.alystor.splashboard                               # stop
-tail -f /Users/alystor/logs/splashboard.log                                        # logs
+launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.splashboard.plist  # start
+launchctl bootout   gui/$UID/com.splashboard                               # stop
+tail -f /tmp/splashboard.log                                               # logs
 ```
 
 To create it from scratch, save this as
-`~/Library/LaunchAgents/com.alystor.splashboard.plist`, then `bootstrap` it:
+`~/Library/LaunchAgents/com.splashboard.plist`, then `bootstrap` it:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -67,15 +67,15 @@ To create it from scratch, save this as
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.alystor.splashboard</string>
+	<string>com.splashboard</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/usr/bin/python3</string>
-		<string>/Users/alystor/Gitea/splashboard/serve.py</string>
+		<string>/path/to/splashboard/serve.py</string>
 		<string>8123</string>
 	</array>
 	<key>WorkingDirectory</key>
-	<string>/Users/alystor/Gitea/splashboard</string>
+	<string>/path/to/splashboard</string>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
@@ -84,15 +84,13 @@ To create it from scratch, save this as
 	<dict>
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-		<key>HOME</key>
-		<string>/Users/alystor</string>
 		<key>PYTHONPATH</key>
 		<string></string>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>/Users/alystor/logs/splashboard.log</string>
+	<string>/tmp/splashboard.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/alystor/logs/splashboard.log</string>
+	<string>/tmp/splashboard.log</string>
 </dict>
 </plist>
 ```
