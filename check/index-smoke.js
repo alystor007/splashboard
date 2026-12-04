@@ -241,9 +241,10 @@ const cardsEl = () => els["cards"];
 (async () => {
   await wait(30);
 
-  // header: host + RAM only — model on the active chip, version on the engine label
-  if (!/^M5 Max 64 GB$/.test(t("sub").trim())) throw new Error("sub: "+t("sub"));
+  // SYSTEM heading: host + RAM inline; ENGINE label: version; top bar sub is gone
+  if (!/^M5 Max 64 GB$/.test(t("syshost").trim())) throw new Error("syshost: "+t("syshost"));
   if (!/splash 1\.7\.6/.test(t("engver"))) throw new Error("engver: "+t("engver"));
+  if (els["sub"]) throw new Error("top bar sub should be gone");
   // profile chips: active (27b) + parked (q4), restart button visible
   const chips = els["profiles"].querySelectorAll(".chip");
   if (chips.length !== 2) throw new Error("chip count: "+chips.length);

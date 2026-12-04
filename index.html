@@ -55,6 +55,9 @@
   .chipsep{color:var(--faint);font-size:11px}
   .ctl{cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:20px;font-size:11.5px;padding:2px 11px;transition:all .3s;font-family:var(--mono)}
   .ctl:hover{color:var(--txt);border-color:rgba(69,214,138,.5)}
+  /* restart kills running requests — keep it red, always */
+  #restart{color:var(--red);border-color:rgba(240,86,74,.45)}
+  #restart:hover{color:var(--red);border-color:rgba(240,86,74,.85)}
   .stateword{font-family:var(--mono);font-size:11px;letter-spacing:2px;font-weight:700;padding:3px 13px;border-radius:20px;border:1px solid var(--line);color:var(--faint);transition:all .5s}
   body[data-state=busy] .stateword{color:var(--acc);border-color:rgba(69,214,138,.45);box-shadow:0 0 10px rgba(69,214,138,.12)}
   body[data-state=recovering] .stateword{color:var(--amb);border-color:rgba(245,165,36,.5)}
@@ -181,7 +184,7 @@
   details{margin-top:24px}
   summary{cursor:pointer;color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:1.6px;user-select:none}
   summary:hover{color:var(--txt)}
-  #engver{margin-left:10px}
+  #engver,#syshost{margin-left:10px}
   .eng{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:12px}
   .eng>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
   .ek{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.9px}
@@ -203,7 +206,6 @@
     <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="20" fill="#12151a"/><path d="M16 66 L34 66 L46 30 L58 66 L84 66" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="84" cy="66" r="4.2" fill="currentColor"/></svg>
     <span class="brand">splashboard</span>
     <span class="profiles" id="profiles"></span>
-    <span class="sub" id="sub">connecting…</span>
     <button class="ctl" id="restart" title="restart the engine (same model — no file change)" style="display:none">⟳ restart</button>
     <span class="spacer"></span>
     <span class="stateword" id="stateword">—</span>
@@ -245,7 +247,7 @@
       </div>
     </section>
 
-    <h2>system <span class="sub" id="syssub">(host — what the machine is doing under the engine)</span></h2>
+    <h2>system <span class="sub" id="syshost"></span></h2>
     <div class="sys">
       <div class="gauge">
         <div class="k">gpu</div>
@@ -300,11 +302,11 @@
       <div class="therm" id="sys-therm"></div>
     </details>
 
-    <h2>processes <span class="sub">(one tile per in-flight request — click a name to rename)</span></h2>
+    <h2>processes</h2>
     <div class="cards" id="cards"><div class="empty">no active processes — engine idle</div></div>
     <div class="cards-off" id="cards-off"></div>
 
-    <h2>ledger <span class="sub">(this page)</span></h2>
+    <h2>ledger</h2>
     <div class="ledger" id="ledger"><span class="empty">nothing yet</span></div>
 
     <details>
@@ -511,13 +513,8 @@ function renderLedger(flash){
     (l.avg? ' · '+l.avg.toFixed(1)+' tok/s' : '') + ' · '+fmt(l.gen)+' tok</span>').join("");
 }
 
-function updateSub(){
-  // top bar: host + RAM only — the model lives on the active chip, the
-  // splash version on the engine label (summary). No middle dots.
-  const host = state.sys && state.sys.system && state.sys.system.model ? String(state.sys.system.model).replace(/^Apple /,"") : null;
-  const ram = state.sys && state.sys.mem && state.sys.mem.total_gb ? Math.round(state.sys.mem.total_gb)+" GB" : null;
-  $("sub").textContent = [host, ram].filter(Boolean).join(" ")
-    || (state.online ? "connecting…" : "engine unreachable");
+function updateEngver(){
+  // splash version on the ENGINE label (summary), fed from the /sys splash block
   const ev = $("engver");
   if(ev) ev.textContent = state.splash && state.splash.version ? "splash " + state.splash.version : "";
 }
@@ -584,9 +581,8 @@ function render(d){
     : Math.floor((Date.now()-started)/3600000)+"h "+Math.floor(((Date.now()-started)%3600000)/60000)+"m up";
   $("clock").textContent = new Date().toLocaleTimeString();
 
-  // header sub — host (mactop) + RAM; model is on the active chip,
-  // splash version on the engine label
-  updateSub();
+  // ENGINE label version (from the /sys splash block)
+  updateEngver();
 
   if(down){
     $("agg").textContent = "0.0";
@@ -691,14 +687,15 @@ function render(d){
 /* ── system (host) tiles — /sys, same-origin (serve.py) ── */
 const SYS_BW_MAX = 250; // display ceiling; M5 Max peaks ~546 GB/s theoretical
 function renderSys(d){
-  const sub = $("syssub");
+  // SYSTEM heading: host + RAM inline (from mactop); bare heading when there is none
+  const sh = $("syshost");
   if(!d || !d.ok){
-    sub.textContent = d ? "(mactop offline — "+(d.reason||"no data")+")" : "(host telemetry off)";
+    if(sh) sh.textContent = "";
     return;
   }
   const host = d.system && d.system.model ? String(d.system.model).replace(/^Apple /,"") : null;
-  sub.textContent = host ? "(host · "+host+" — what the machine is doing under the engine)"
-                         : "(host — what the machine is doing under the engine)";
+  const ram = d.mem && d.mem.total_gb ? Math.round(d.mem.total_gb)+" GB" : null;
+  if(sh) sh.textContent = [host, ram].filter(Boolean).join(" ");
   const n = v => v==null ? "–" : v;
   $("sys-gpu").textContent = n(d.gpu&&d.gpu.percent!=null?d.gpu.percent.toFixed(1):null);
   $("sys-gpumhz").textContent = n(d.gpu&&d.gpu.freq_mhz!=null?Math.round(d.gpu.freq_mhz).toLocaleString("en-US"):null);
@@ -810,7 +807,7 @@ async function sysTick(){
     }
   }catch(e){ d = null; }
   renderSys(d);
-  updateSub();
+  updateEngver();
   renderProfiles(state.splash);
 }
 
