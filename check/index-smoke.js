@@ -241,11 +241,9 @@ const cardsEl = () => els["cards"];
 (async () => {
   await wait(30);
 
-  // header: real data (model · splash version · host · RAM)
-  if (!/^Qwen3\.8-27B/.test(t("sub").trim())) throw new Error("sub model: "+t("sub"));
-  if (!/splash 1\.7\.6/.test(t("sub"))) throw new Error("sub engine version: "+t("sub"));
-  if (!/M5 Max/.test(t("sub"))) throw new Error("sub host: "+t("sub"));
-  if (!/64 GB/.test(t("sub"))) throw new Error("sub ram: "+t("sub"));
+  // header: host + RAM only — model on the active chip, version on the engine label
+  if (!/^M5 Max 64 GB$/.test(t("sub").trim())) throw new Error("sub: "+t("sub"));
+  if (!/splash 1\.7\.6/.test(t("engver"))) throw new Error("engver: "+t("engver"));
   // profile chips: active (27b) + parked (q4), restart button visible
   const chips = els["profiles"].querySelectorAll(".chip");
   if (chips.length !== 2) throw new Error("chip count: "+chips.length);

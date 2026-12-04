@@ -181,6 +181,7 @@
   details{margin-top:24px}
   summary{cursor:pointer;color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:1.6px;user-select:none}
   summary:hover{color:var(--txt)}
+  #engver{margin-left:10px}
   .eng{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:12px}
   .eng>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
   .ek{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.9px}
@@ -307,7 +308,7 @@
     <div class="ledger" id="ledger"><span class="empty">nothing yet</span></div>
 
     <details>
-      <summary>engine</summary>
+      <summary>engine <span id="engver"></span></summary>
       <div class="eng" id="eng"></div>
     </details>
   </div>
@@ -356,13 +357,6 @@ const secs = ms => ms==null ? "–" : ((ms<10000 ? (ms/1000).toFixed(1) : (ms/10
 const tok = t => t==null ? "–" : (t>=1e6 ? (t/1e6).toFixed(2)+"M" : t>=1e3 ? (t/1e3).toFixed(1)+"k" : String(t));
 const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 
-function shortModel(m){
-  if(!m) return "";
-  const seg = m.split("/").pop();           // e.g. Qwen3.8-27B-GGUF:UD-Q6_K
-  const [base, q] = seg.split(":");
-  const b = base.replace(/-GGUF$/i, "");
-  return q ? b+" "+q.replace(/^UD-/, "") : b;
-}
 // chip labels: Qwen3.8-27B-GGUF:UD-Q6_K -> "Q3.8 27B Q6_K",
 // Qwen4-35B-A3B-GGUF:UD-Q6_K -> "Q4 35B A3B Q6_K"
 function chipLabel(m){
@@ -518,12 +512,14 @@ function renderLedger(flash){
 }
 
 function updateSub(){
-  const model = state.prev && state.prev.instance ? shortModel(state.prev.instance.model) : null;
-  const ver = state.splash && state.splash.version ? "splash " + state.splash.version : null;
+  // top bar: host + RAM only — the model lives on the active chip, the
+  // splash version on the engine label (summary). No middle dots.
   const host = state.sys && state.sys.system && state.sys.system.model ? String(state.sys.system.model).replace(/^Apple /,"") : null;
   const ram = state.sys && state.sys.mem && state.sys.mem.total_gb ? Math.round(state.sys.mem.total_gb)+" GB" : null;
-  $("sub").textContent = [model, ver, host, ram].filter(Boolean).join(" · ")
+  $("sub").textContent = [host, ram].filter(Boolean).join(" ")
     || (state.online ? "connecting…" : "engine unreachable");
+  const ev = $("engver");
+  if(ev) ev.textContent = state.splash && state.splash.version ? "splash " + state.splash.version : "";
 }
 
 /* ── engine control — profile chips + restart (from /sys splash block) ── */
@@ -588,7 +584,8 @@ function render(d){
     : Math.floor((Date.now()-started)/3600000)+"h "+Math.floor(((Date.now()-started)%3600000)/60000)+"m up";
   $("clock").textContent = new Date().toLocaleTimeString();
 
-  // header sub — real data: model (engine) · host chip (mactop) · RAM (mactop)
+  // header sub — host (mactop) + RAM; model is on the active chip,
+  // splash version on the engine label
   updateSub();
 
   if(down){
