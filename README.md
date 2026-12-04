@@ -10,12 +10,15 @@ install.
 **Engine** — decode tok/s, lanes/queue, KV cache, latency, one card per
 in-flight request (click a name to rename it). From splash `GET /status`,
 1 s poll. The engine API has no client identity — per-request is exact,
-per-session is inferred from start order + your labels. The header also
-carries the **splash engine version** (from the install's `release.json`)
-and **profile chips**: on a Mac where the splash LaunchAgent is found
-(its plist carries a `profiles` dict of parked model/port/memory/context
-sets), clicking a parked profile swaps the plist and restarts the engine
-on the new port; `⟳ restart` relaunches the current one.
+per-session is inferred from start order + your labels.
+
+**Engine control** — on a Mac where the splash LaunchAgent is found (its
+plist carries a `profiles` dict of parked model/port/memory/context sets),
+**profile chips** switch models: clicking a parked chip swaps the plist
+and restarts the engine on the new port; **`⟳ restart`** (red on purpose —
+it kills running requests) relaunches the current one. The collapsible
+**ENGINE** label at the bottom carries the **splash engine version**
+(from the install's `release.json`).
 
 **System** — GPU/CPU/RAM, memory bandwidth, power, ANE, thermals & fans.
 From `mactop` via the sidecar's `/sys`, 2 s poll.
@@ -89,6 +92,8 @@ To create it from scratch, save this as
 	<dict>
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>/path/to/home</string>
 		<key>PYTHONPATH</key>
 		<string></string>
 	</dict>
@@ -109,7 +114,8 @@ To create it from scratch, save this as
 | system tiles off | plist `EnvironmentVariables` → `MACTOP` = `0` (static page, `/sys` → 503; the splash control block still works) |
 | mactop binary path | `MACTOP_BIN` (default `mactop`) |
 | mactop exporter port | `MACTOP_PROM_PORT` (default 2112) |
-| mactop sample cadence | `MACTOP_INTERVAL_MS` (default 2000) |
+| mactop sample cadence | `MACTOP_INTERVAL_MS` (default `2000`) |
+| logs | `StandardOutPath` + `StandardErrorPath` in the plist (default `/tmp/splashboard.log`) |
 
 All plist env vars go in the `EnvironmentVariables` dict, then `bootout`
 + `bootstrap` to reload.
@@ -144,6 +150,70 @@ failed switch needs a look. Control is unauthenticated by design
 Adding a profile: park it under `profiles` in the splash plist (a 4-flag
 array, same shape as the existing one); it appears as a chip
 automatically.
+
+Reference shape of the splash LaunchAgent plist (placeholders — no real
+usernames, hosts or IPs). Whether splash's installer or your own hands
+put it in `~/Library/LaunchAgents`, discovery reads whatever is on disk.
+The switch **owns the four marked flags at runtime** — it moves them
+between `ProgramArguments` and `profiles` on every model swap (a `.bak`
+guards every edit). Park new profiles by hand while splash is stopped.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.splash</string> <!-- free-form: discovery reads the label from the file -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/splash</string>
+		<string>serve</string>
+		<string>--max-cache-disk</string>
+		<string>32G</string>
+		<string>--idle-release</string>
+		<string>off</string>
+		<string>--max-concurrent-requests</string>
+		<string>2</string>
+		<string>--host</string>
+		<string>0.0.0.0</string>
+		<string>--allowed-origin</string>
+		<string>http://&lt;mac-ip&gt;:8123</string>
+		<!-- the four flags the switch moves: -->
+		<string>--model</string>
+		<string>&lt;model-id&gt;</string>
+		<string>--port</string>
+		<string>&lt;port&gt;</string>
+		<string>--max-memory</string>
+		<string>&lt;e.g. 48G&gt;</string>
+		<string>--max-context</string>
+		<string>&lt;e.g. 256K&gt;</string>
+	</array>
+	<key>profiles</key>
+	<dict>
+		<key>&lt;parked-model-id&gt;</key>
+		<array>
+			<string>--model</string>
+			<string>&lt;parked-model-id&gt;</string>
+			<string>--port</string>
+			<string>&lt;parked-port&gt;</string>
+			<string>--max-memory</string>
+			<string>&lt;e.g. 48G&gt;</string>
+			<string>--max-context</string>
+			<string>&lt;e.g. 256K&gt;</string>
+		</array>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/tmp/splash.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/splash.log</string>
+</dict>
+</plist>
+```
 
 ### API key (splash running with `--api-key`)
 
