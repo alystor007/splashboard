@@ -179,7 +179,16 @@ const SYS_PAYLOAD = {
   power: {total_w:159.13517, gpu_w:94.66902, cpu_w:1.59745, dram_w:3.22361, ane_w:0, system_w:59.64508},
   temp: {soc_c:79.229, gpu_c:79.229, thermal:0},
   fans: [{id:0, name:"Fan 0", rpm:2144}, {id:1, name:"Fan 1", rpm:1980}],
-  ane: {active:40.4, gbs:8}
+  ane: {active:40.4, gbs:8},
+  // splash control block — exact serve.py shape (plist found, 2 profiles)
+  splash: {
+    version: "1.7.6", port: 8000,
+    model: "unsloth/Qwen3.8-27B-GGUF:UD-Q6_K", active: null, up: true,
+    profiles: {
+      "Qwen3.8-27B-GGUF:UD-Q6_K": {model: "unsloth/Qwen3.8-27B-GGUF:UD-Q6_K", port: "8000"},
+      "q4-35b": {model: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K", port: "8001"}
+    }
+  }
 };
 /* /status — real splash schema v8 */
 const mk = (outTok, wallMs, req) => ({
@@ -209,13 +218,21 @@ const reqB = {id:489, phase:"decode", priority:"normal", prompt_tokens:64, promp
 const queue = [mk(100,11000,reqA), mk(100,11000,reqBpre), mk(260,23000,reqB), mk(300,26000,null)];
 let sysCalls = 0;
 let sysPayload = SYS_PAYLOAD;
-global.fetch = async url => {
+let ctlCalls = [];
+let lastStatusBase = null;
+global.fetch = async (url, opts) => {
   if (url === "/sys") { sysCalls++; return {ok:true, json:async()=>sysPayload}; }
-  if (!url.startsWith("http://192.168.1.37:8000")) throw new Error("bad base: "+url);
+  if (url === "/control") {
+    ctlCalls.push(JSON.parse((opts && opts.body) || "{}"));
+    return {ok:true, json:async()=>({ok:true, detail:"dispatched"})};
+  }
+  if (!/^http:\/\/192\.168\.1\.37:800[01]\/status$/.test(url)) throw new Error("bad base: " + url);
+  lastStatusBase = url.split("/status")[0];
   const s = queue.length ? queue.shift() : null;
   if (!s) return {ok:false, status:500};
   return {ok:true, json:async()=>s};
 };
+global.confirm = () => true;
 
 vm.runInThisContext(src);
 const t = id => (els[id]? els[id].textContent : "(missing)");
@@ -224,10 +241,26 @@ const cardsEl = () => els["cards"];
 (async () => {
   await wait(30);
 
-  // header: real data (model · host · RAM)
+  // header: real data (model · splash version · host · RAM)
   if (!/^Qwen3\.8-27B/.test(t("sub").trim())) throw new Error("sub model: "+t("sub"));
+  if (!/splash 1\.7\.6/.test(t("sub"))) throw new Error("sub engine version: "+t("sub"));
   if (!/M5 Max/.test(t("sub"))) throw new Error("sub host: "+t("sub"));
   if (!/64 GB/.test(t("sub"))) throw new Error("sub ram: "+t("sub"));
+  // profile chips: active (27b) + parked (q4), restart button visible
+  const chips = els["profiles"].querySelectorAll(".chip");
+  if (chips.length !== 2) throw new Error("chip count: "+chips.length);
+  if (chips[0].textContent !== "Q3.8 27B Q6_K" || !chips[0]._classes().has("active"))
+    throw new Error("active chip: "+chips[0].textContent+" "+chips[0].className);
+  if (chips[1].textContent !== "Q4 35B A3B Q6_K") throw new Error("parked chip: "+chips[1].textContent);
+  if (els["restart"].style.display === "none") throw new Error("restart button hidden");
+  // clicking the parked chip dispatches the switch with its profile id
+  chips[1].onclick();
+  if (JSON.stringify(ctlCalls) !== JSON.stringify([{action:"switch", profile:"q4-35b"}]))
+    throw new Error("control dispatch: "+JSON.stringify(ctlCalls));
+  // restart button dispatches restart
+  els["restart"].onclick();
+  if (JSON.stringify(ctlCalls) !== JSON.stringify([{action:"switch", profile:"q4-35b"},{action:"restart"}]))
+    throw new Error("control dispatch 2: "+JSON.stringify(ctlCalls));
   if (!/^99\.[89]$/.test(t("sys-gpu"))) throw new Error("sys gpu: "+t("sys-gpu"));
   if (t("sys-gpumhz") !== "1,619") throw new Error("sys mhz: "+t("sys-gpumhz"));
   if (!/^159$/.test(t("sys-pow"))) throw new Error("sys power: "+t("sys-pow"));
@@ -258,6 +291,9 @@ const cardsEl = () => els["cards"];
   sysPayload = SYS_PAYLOAD;
   await sysTick();
   if (t("sys-ane") !== "POWERED") throw new Error("ane gate: powered again, got "+t("sys-ane"));
+
+  // initial engine endpoint is the page's host on the active port
+  if (lastStatusBase !== "http://192.168.1.37:8000") throw new Error("initial engine base: "+lastStatusBase);
 
   // sample A created exactly one card node
   if (CREATE_COUNT !== 1) throw new Error("expected 1 card node created, got "+CREATE_COUNT);
@@ -300,6 +336,15 @@ const cardsEl = () => els["cards"];
   if (!/13\.3/.test(t("peak"))) throw new Error("peak: "+t("peak"));
 
   // engine down: OFFLINE, cards hidden (kept alive), sys holds last good value
+  // (after verifying the port re-point doesn't consume samples)
+  // profile switch → /sys says port 8001 → the next /status poll re-points
+  // to :8001 (engine endpoint is live, no page reload needed)
+  sysPayload = { ...SYS_PAYLOAD, splash: { ...SYS_PAYLOAD.splash, port: 8001 } };
+  await sysTick();
+  await intervalFn(); await wait(10);
+  if (lastStatusBase !== "http://192.168.1.37:8001") throw new Error("engine base not re-pointed: "+lastStatusBase);
+  sysPayload = SYS_PAYLOAD; // restore (queue is now empty → next tick is the down case)
+
   await intervalFn(); await wait(10);
   if (!/OFFLINE/.test(t("stateword"))) throw new Error("stateword down: "+t("stateword"));
   if (body.dataset && body.dataset.state !== "down") throw new Error("body data-state: "+(body.dataset&&body.dataset.state));

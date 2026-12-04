@@ -45,6 +45,16 @@
   .brand{font-weight:650;font-size:17px;letter-spacing:.3px}
   .sub{color:var(--dim);font-size:13px}
   .spacer{flex:1}
+  /* profile chips (active highlighted) + engine restart — shown only when
+     the sidecar finds the splash LaunchAgent (no splash -> no controls) */
+  .profiles{display:flex;gap:6px;align-items:center}
+  .chip{font-family:var(--mono);font-size:11.5px;letter-spacing:.3px;padding:3px 10px;border-radius:20px;border:1px solid var(--line);color:var(--dim);cursor:pointer;background:var(--panel);transition:all .3s;user-select:none}
+  .chip:hover{border-color:rgba(69,214,138,.5);color:var(--txt)}
+  .chip.active{background:rgba(69,214,138,.12);border-color:rgba(69,214,138,.55);color:var(--acc);box-shadow:0 0 8px rgba(69,214,138,.15);cursor:default}
+  .chip.active:hover{color:var(--acc)}
+  .chipsep{color:var(--faint);font-size:11px}
+  .ctl{cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:20px;font-size:11.5px;padding:2px 11px;transition:all .3s;font-family:var(--mono)}
+  .ctl:hover{color:var(--txt);border-color:rgba(69,214,138,.5)}
   .stateword{font-family:var(--mono);font-size:11px;letter-spacing:2px;font-weight:700;padding:3px 13px;border-radius:20px;border:1px solid var(--line);color:var(--faint);transition:all .5s}
   body[data-state=busy] .stateword{color:var(--acc);border-color:rgba(69,214,138,.45);box-shadow:0 0 10px rgba(69,214,138,.12)}
   body[data-state=recovering] .stateword{color:var(--amb);border-color:rgba(245,165,36,.5)}
@@ -53,6 +63,7 @@
 
   /* shared whisper labels */
   .k{font-size:10.5px;text-transform:uppercase;letter-spacing:1.5px;color:var(--faint);margin-bottom:10px}
+  .k .ksince{font-weight:400;letter-spacing:.5px;text-transform:none;color:var(--faint);opacity:.7}
   h2{font-size:11.5px;text-transform:uppercase;letter-spacing:1.6px;color:var(--faint);margin:24px 0 10px;font-weight:600}
   h2 .sub{font-weight:400}
 
@@ -190,7 +201,9 @@
   <header>
     <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="20" fill="#12151a"/><path d="M16 66 L34 66 L46 30 L58 66 L84 66" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="84" cy="66" r="4.2" fill="currentColor"/></svg>
     <span class="brand">splashboard</span>
+    <span class="profiles" id="profiles"></span>
     <span class="sub" id="sub">connecting…</span>
+    <button class="ctl" id="restart" title="restart the engine (same model — no file change)" style="display:none">⟳ restart</button>
     <span class="spacer"></span>
     <span class="stateword" id="stateword">—</span>
     <span class="sub" id="up">– up</span>
@@ -270,6 +283,12 @@
         </div>
       </div>
       <div class="gauge">
+        <div class="k">energy <span class="ksince">since engine start</span></div>
+        <div class="v2"><span id="sys-wh">–</span> <small>Wh</small></div>
+        <div class="m"><span id="sys-whage">–</span></div>
+        <div class="m" id="sys-whper">–</div>
+      </div>
+      <div class="gauge">
         <div class="k">ane</div>
         <div class="v2 idle" id="sys-ane">IDLE</div>
         <div class="m" id="sys-anesub">–</div>
@@ -301,13 +320,16 @@
 // the page is opened from the Mac itself (localhost/127.0.0.1) or over the LAN
 // (the Mac's IP) — the browser just talks to the same host either way.
 // Override a non-default host:port with ?engine=HOST:PORT in the page URL.
+// A PROFILE SWITCH changes the engine port (the sidecar says which via
+// /sys splash.port) — engineBase is a live function, not a constant, so the
+// endpoint can re-point without a reload.
+let ENGINE_HOST = location.hostname || "127.0.0.1";
+let ENGINE_PORT = 8000;
 function engineBase(){
   const q = new URLSearchParams(location.search).get("engine");
   if (q) return "http://" + q;
-  const host = location.hostname || "127.0.0.1";
-  return "http://" + host + ":8000";
+  return "http://" + ENGINE_HOST + ":" + ENGINE_PORT;
 }
-const ENGINE = engineBase();
 const POLL_MS = 1000, SYS_POLL_MS = 2000;
 const ACC = "#45d68a";
 
@@ -323,6 +345,7 @@ const state = {
   online: false,
   bs: "idle",          // current body data-state
   sys: null,           // last good /sys payload (feeds the header)
+  splash: null,        // last good /sys splash block (version/port/profiles)
   turnTyp: null,       // EMA of observed decode duration (ms) — calibrates the pace gauge
 };
 const $ = id => document.getElementById(id);
@@ -339,6 +362,18 @@ function shortModel(m){
   const [base, q] = seg.split(":");
   const b = base.replace(/-GGUF$/i, "");
   return q ? b+" "+q.replace(/^UD-/, "") : b;
+}
+// chip labels: Qwen3.8-27B-GGUF:UD-Q6_K -> "Q3.8 27B Q6_K",
+// Qwen4-35B-A3B-GGUF:UD-Q6_K -> "Q4 35B A3B Q6_K"
+function chipLabel(m){
+  if(!m) return "";
+  const seg = String(m).split("/").pop();
+  const [base, q] = seg.split(":");
+  const b = base.replace(/-GGUF$/i, "")
+    .replace(/^Qwen/, "Q")        // Qwen3.8-27B -> Q3.8-27B
+    .replace(/-/g, " ");          // Q3.8-27B -> Q3.8 27B ; Q4-35B-A3B -> Q4 35B A3B
+  const qv = q ? " " + q.replace(/^UD-/, "") : "";
+  return (b + qv).replace(/\s+/g, " ").trim();
 }
 function phaseKey(p){
   if(p==="decode") return "decode";
@@ -484,11 +519,58 @@ function renderLedger(flash){
 
 function updateSub(){
   const model = state.prev && state.prev.instance ? shortModel(state.prev.instance.model) : null;
+  const ver = state.splash && state.splash.version ? "splash " + state.splash.version : null;
   const host = state.sys && state.sys.system && state.sys.system.model ? String(state.sys.system.model).replace(/^Apple /,"") : null;
   const ram = state.sys && state.sys.mem && state.sys.mem.total_gb ? Math.round(state.sys.mem.total_gb)+" GB" : null;
-  $("sub").textContent = [model, host, ram].filter(Boolean).join(" · ")
+  $("sub").textContent = [model, ver, host, ram].filter(Boolean).join(" · ")
     || (state.online ? "connecting…" : "engine unreachable");
 }
+
+/* ── engine control — profile chips + restart (from /sys splash block) ── */
+function renderProfiles(sp){
+  const box = $("profiles");
+  const btn = $("restart");
+  if(!sp || !sp.profiles || !Object.keys(sp.profiles).length){
+    box.innerHTML = "";
+    btn.style.display = "none";
+    return;
+  }
+  btn.style.display = "";
+  const actModel = sp.model || (state.prev && state.prev.instance ? state.prev.instance.model : null);
+  let html = "";
+  if(actModel){
+    html += '<span class="chip active" title="running — '+actModel+' on :'+(sp.port||"?")+'">'
+          + (chipLabel(actModel) || "active") + '</span>';
+  }
+  for(const id of Object.keys(sp.profiles).sort()){
+    const p = sp.profiles[id] || {};
+    if(actModel && p.model === actModel) continue;   // can't happen post-switch; guard anyway
+    html += '<span class="chip" data-pid="'+id+'" data-port="'+(p.port||"?")+'" title="'+(p.model||id)+' → :'+(p.port||"?")+'">'
+          + (chipLabel(p.model) || id) + '</span>';
+  }
+  box.innerHTML = html;
+  for(const el of box.querySelectorAll(".chip:not(.active)"))
+    el.onclick = () => {
+      const busy = (state.prev && state.prev.active_requests || []).length;
+      const warn = busy ? " — "+busy+" running request(s) will be KILLED" : "";
+      if(!confirm("Switch the engine to "+el.textContent+" (port "+el.dataset.port+")?"+warn
+                 +"\nModel load takes a minute or two; the page follows it.")) return;
+      control({action:"switch", profile:el.dataset.pid});
+    };
+}
+function control(req){
+  fetch("/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(req)})
+    .then(async r => {
+      const j = await r.json().catch(()=>({}));
+      if(!r.ok || !j.ok) alert("control failed: " + (j.error || r.status));
+    })
+    .catch(e => alert("control failed: " + e.message));
+}
+$("restart").onclick = () => {
+  const busy = (state.prev && state.prev.active_requests || []).length;
+  if(!confirm("Restart the engine now (same model)?" + (busy ? " "+busy+" running request(s) will be KILLED." : ""))) return;
+  control({action:"restart"});
+};
 function render(d){
   const s = state;
   const down = !s.online;
@@ -656,18 +738,41 @@ function renderSys(d){
   const pw = d.power;
   if(pw){
     $("sys-pow").textContent = pw.total_w!=null ? pw.total_w.toFixed(0) : "–";
-    $("sys-powgpu").textContent = pw.gpu_w!=null ? pw.gpu_w.toFixed(0)+" W" : "–";
+    $("sys-powgpu").textContent = pw.gpu_w!=null ? pw.gpu_w.toFixed(1)+" W" : "–";
     $("sys-powcpu").textContent = pw.cpu_w!=null ? pw.cpu_w.toFixed(1)+" W" : "–";
     $("sys-powdram").textContent = pw.dram_w!=null ? pw.dram_w.toFixed(1)+" W" : "–";
-    // ANE card — powered/idle from the headless stream (ane_active), the
-    // signal mactop's TUI uses; the exporter's watts channel is pinned 0 on
-    // M5 Max. Missing data gates to idle (first ~2 s / reused exporter).
-    const ane = d.ane || {};
-    const powered = ane.active != null && ane.active > 0;
-    $("sys-ane").textContent = powered ? "POWERED" : "IDLE";
-    $("sys-ane").className = "v2 " + (powered ? "ok" : "idle");
-    $("sys-anesub").textContent = ane.gbs != null ? ane.gbs.toFixed(1)+" GB/s fabric" : "–";
   }
+  // energy card — system Wh since the engine's last start (serve.py
+  // integrates mactop watts on its own 2 s clock; resets on engine restart)
+  const en = d.energy;
+  const ageStr = s => {
+    if(s==null) return "–";
+    if(s < 90) return Math.round(s)+"s";
+    if(s < 5400) return Math.round(s/60)+"m";
+    const h = Math.floor(s/3600), m = Math.round((s%3600)/60);
+    return m ? h+"h "+m+"m" : h+"h";
+  };
+  if(en){
+    $("sys-wh").textContent = en.wh!=null ? (en.wh<10 ? en.wh.toFixed(2) : en.wh.toFixed(1)) : "–";
+    $("sys-whage").textContent = en.avg_w!=null
+      ? ageStr(en.age_s)+" · avg "+en.avg_w.toFixed(0)+" W"
+      : ageStr(en.age_s);
+    $("sys-whper").textContent = en.wh_per_1k_tok!=null
+      ? en.wh_per_1k_tok.toFixed(3)+" Wh / 1k tok"
+      : "no tokens yet";
+  } else {
+    $("sys-wh").textContent = "–";
+    $("sys-whage").textContent = "–";
+    $("sys-whper").textContent = "–";
+  }
+  // ANE card — powered/idle from the headless stream (ane_active), the
+  // signal mactop's TUI uses; the exporter's watts channel is pinned 0 on
+  // M5 Max. Missing data gates to idle (first ~2 s / reused exporter).
+  const ane = d.ane || {};
+  const powered = ane.active != null && ane.active > 0;
+  $("sys-ane").textContent = powered ? "POWERED" : "IDLE";
+  $("sys-ane").className = "v2 " + (powered ? "ok" : "idle");
+  $("sys-anesub").textContent = ane.gbs != null ? ane.gbs.toFixed(1)+" GB/s fabric" : "–";
   // thermals & fans — separate boxes: cpu, gpu, thermal, one per fan
   const t = d.temp||{}, f = d.fans||[];
   const therm = [];
@@ -686,10 +791,30 @@ async function sysTick(){
   try{
     const r = await fetch("/sys",{cache:"no-store"});
     d = await r.json();
-    if(d && d.ok) state.sys = d;
+    if(d){
+      // splash control block is present even on 503 (telemetry off)
+      if(d.splash){
+        state.splash = d.splash;
+        // a profile switch moved the engine port → re-point /status.
+        // Only when not explicitly pinned with ?engine=.
+        if(d.splash.port && Number(d.splash.port) !== ENGINE_PORT
+           && !new URLSearchParams(location.search).has("engine")){
+          ENGINE_PORT = Number(d.splash.port);
+          // new engine instance: new request id space — drop all per-request
+          // state and stale card nodes (they'd never "finish" under the new engine)
+          state.prev = null;
+          state.rates.clear();
+          state.seen.clear();
+          state.hist.length = 0;
+          for(const el of $("cards").querySelectorAll(".card")) el.remove();
+        }
+      }
+      if(d.ok) state.sys = d;
+    }
   }catch(e){ d = null; }
   renderSys(d);
   updateSub();
+  renderProfiles(state.splash);
 }
 
 /* ── hero scope (rAF, smooth) ── */
@@ -759,7 +884,7 @@ function drawScope(){
 async function tick(){
   let d;
   try{
-    const r=await fetch(ENGINE+"/status",{cache:"no-store"});
+    const r=await fetch(engineBase()+"/status",{cache:"no-store"});
     if(!r.ok) throw new Error(r.status);
     d=await r.json();
     state.online=true;

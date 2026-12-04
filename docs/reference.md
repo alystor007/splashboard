@@ -35,6 +35,8 @@ From mactop, via the sidecar's `/sys` (2 s poll).
 - **RAM** — used/total, swap, memory pressure.
 - **mem bandwidth** — combined GB/s + read/write split.
 - **power** — total watts + cpu/gpu/dram split.
+- **energy** — Wh since the engine's last start + window age, avg W, and
+  Wh per 1k tokens (see below).
 - **ane** — powered / idle + fabric GB/s.
 - **thermals & fans** (collapsed) — SoC/GPU temps, thermal state, fan RPMs.
 
@@ -53,7 +55,11 @@ Null-safe on the page.
  power{total_w, gpu_w, cpu_w, dram_w, ane_w, system_w},
  temp{soc_c, gpu_c, thermal},
  fans[{id, name, rpm}],
- ane{active, gbs} | null}
+ ane{active, gbs} | null,
+ splash{version, port, model, active, up,
+        profiles{key: {model, port}}}   ← only when the splash
+                                          LaunchAgent is found,
+ energy{wh, age_s, avg_w, last_w, wh_per_1k_tok, since} | null}
 ```
 
 - `ane` is sourced from the headless JSON stream (not the exporter);
@@ -71,6 +77,33 @@ Null-safe on the page.
   signal (`soc_metrics.ane_active` + `ane_bw_combined_gbs`).
 - Each browser poll is a cache read of mactop's own 2 s sampling clock —
   no per-request sweeps, no second mactop process.
+
+### Energy card — how the Wh is computed
+
+mactop exports **instantaneous** watts (`mactop_power_watts{component=
+"total"}`), not a cumulative counter, so serve.py integrates on its own
+2 s clock:
+
+- A **daemon thread** (not request-time) samples every 2 s, so the Wh
+  keeps growing while nobody has the page open.
+- Integration is the **trapezoid** over the total-watts signal —
+  `(w_prev + w_now)/2 × dt`. 2 s over a slow thermal signal is plenty.
+- **Gap clamp** (`ENERGY_GAP_S = 30 s`): a jump bigger than 30 s between
+  samples (sleep/wake, exporter hiccup, long jank) integrates only 30 s
+  — a phantom spike would be worse than the hole.
+- The **window resets** when the engine's `instance.started_at` changes
+  (restart, profile switch, upgrade), so the card always reads
+  "since *this* engine run". serve.py reads the engine's `/status`
+  server-side — no `Origin` header, which splash's origin policy admits
+  (it only checks browsers), and loopback is an allowed host.
+- State persists to `energy.json` (gitignored) across serve.py restarts;
+  the engine-down case keeps integrating — the machine still draws.
+- `wh_per_1k_tok` = window Wh ÷ (decode-output tokens since the window
+  baseline), i.e. the cost of **inference**, not of the box idling. The
+  baseline is the counter at the first sample of the window, so a
+  serve.py restart mid-window can't poison the ratio.
+- `energy` is present on `/sys` even when telemetry is off (503), like
+  the `splash` block; `null` until the first sample lands.
 
 ### The ANE caveat (M5 Max)
 

@@ -10,7 +10,12 @@ install.
 **Engine** — decode tok/s, lanes/queue, KV cache, latency, one card per
 in-flight request (click a name to rename it). From splash `GET /status`,
 1 s poll. The engine API has no client identity — per-request is exact,
-per-session is inferred from start order + your labels.
+per-session is inferred from start order + your labels. The header also
+carries the **splash engine version** (from the install's `release.json`)
+and **profile chips**: on a Mac where the splash LaunchAgent is found
+(its plist carries a `profiles` dict of parked model/port/memory/context
+sets), clicking a parked profile swaps the plist and restarts the engine
+on the new port; `⟳ restart` relaunches the current one.
 
 **System** — GPU/CPU/RAM, memory bandwidth, power, ANE, thermals & fans.
 From `mactop` via the sidecar's `/sys`, 2 s poll.
@@ -100,8 +105,8 @@ To create it from scratch, save this as
 | what | where |
 |---|---|
 | dashboard port | last arg of `serve.py` (plist `ProgramArguments`); default 8123 |
-| splash on another port | URL `?engine=127.0.0.1:8001`, or `engineBase()` in `index.html` (one place) |
-| system tiles off | plist `EnvironmentVariables` → `MACTOP` = `0` (static page, `/sys` → 503) |
+| splash on another port | URL `?engine=127.0.0.1:8001` (pins it; profile switches then don't re-point), or `engineBase()` in `index.html` (one place) |
+| system tiles off | plist `EnvironmentVariables` → `MACTOP` = `0` (static page, `/sys` → 503; the splash control block still works) |
 | mactop binary path | `MACTOP_BIN` (default `mactop`) |
 | mactop exporter port | `MACTOP_PROM_PORT` (default 2112) |
 | mactop sample cadence | `MACTOP_INTERVAL_MS` (default 2000) |
@@ -109,22 +114,54 @@ To create it from scratch, save this as
 All plist env vars go in the `EnvironmentVariables` dict, then `bootout`
 + `bootstrap` to reload.
 
+### Engine control (splash LaunchAgent on this Mac)
+
+When the sidecar finds the splash LaunchAgent in
+`~/Library/LaunchAgents` (signature: `ProgramArguments` = splash binary +
+`serve`; the label is read from the plist itself — nothing hardcoded),
+`/sys` carries a `splash` block: `version` (from the install's
+`release.json`), the active `port`/`model`, and `profiles` — one entry
+per parked profile (and the active one under its deterministic key). The
+header renders those as chips + a `⟳ restart` button.
+
+- **Restart** — `POST /control {"action":"restart"}` →
+  `launchctl kickstart -k gui/<uid>/<label>`. Same model, no file edit.
+- **Switch** — `POST /control {"action":"switch","profile":KEY}` →
+  the model-specific argv (`--model --port --max-memory
+  --max-context`) is moved into the plist's `profiles` dict under the
+  outgoing model's key, the target profile's flags are spliced into
+  `ProgramArguments`, then `bootout` + `bootstrap` (launchd re-reads the
+  file; `kickstart` alone would keep the old args). The page re-points
+  its `/status` endpoint at the new port from `/sys` — no reload.
+
+Safety: the previous plist content is copied to `<plist>.bak` before any
+edit and restored if either launchctl step fails; the new argv must
+parse and contain exactly one of each profile flag or the switch is
+refused before anything is written. A `.bak` left on disk means a
+failed switch needs a look. Control is unauthenticated by design
+(trusted LAN) — don't expose this port beyond it.
+
+Adding a profile: park it under `profiles` in the splash plist (a 4-flag
+array, same shape as the existing one); it appears as a chip
+automatically.
+
 ### API key (splash running with `--api-key`)
 
 **Pending** — splash running with `--api-key` is not supported yet
 (engine section shows "engine offline").
 
 **Stopgap (trusted loopback/LAN only):** in `index.html`, add
-`const KEY = "paste-key";` after line 310, and replace line 762
+`const KEY = "paste-key";` after the `const POLL_MS` line, and in the
+`tick()` function replace
 
 ```js
-const r=await fetch(ENGINE+"/status",{cache:"no-store"});
+const r=await fetch(engineBase()+"/status",{cache:"no-store"});
 ```
 
 with
 
 ```js
-const r=await fetch(ENGINE+"/status",{cache:"no-store",headers:{Authorization:"***"+KEY}});
+const r=await fetch(engineBase()+"/status",{cache:"no-store",headers:{Authorization:"***"+KEY}});
 ```
 
 The key is readable from page source and the network tab by anyone who

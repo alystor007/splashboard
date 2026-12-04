@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+mactop.log
+energy.json
+.energy-*.json.tmp
+node_modules/
+check/*.png

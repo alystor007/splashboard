@@ -185,6 +185,8 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
   check("fan names", sys.fans && sys.fans[0].name === "Fan 0" && sys.fans[1].name === "Fan 1");
   check("system info labels", sys.system && sys.system.model === "Apple M5 Max" && sys.system.core_count === "18");
   check("irrelevant sensors not in core series", sys.cpu.cores.every(c => !/temp_sensor/.test(JSON.stringify(c))));
+  // splash block: absent on this box (no LaunchAgents dir) — /sys must stay clean
+  check("splash block absent without a splash LaunchAgent", !("splash" in sys), JSON.stringify(sys.splash));
 
   // ANE: comes from the headless JSON stream, not the exporter — poll until
   // the first streamed line lands (fake streams every 0.5 s)

@@ -7,6 +7,10 @@ npm install                # once; pulls @napi-rs/canvas
 node serve-smoke.js        # serve.py end-to-end (fake mactop exporter)
 node index-smoke.js        # live dashboard logic (engine + sys tiles)
 node mockup-smoke.js       # mockup sim (spawn/drain, states, ledger)
+python3 control-smoke.py   # splash control: discovery, switch round-trip,
+                           #   backup/restore, guard rails (fake HOME, no Mac needed)
+python3 energy-smoke.py    # energy accumulator: trapezoid, gap clamp,
+                           #   silence, window reset, persistence (no sleeps)
 node raster.mjs && node small.mjs   # re-render logo contact sheets
 ```
 
