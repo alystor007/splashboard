@@ -222,24 +222,27 @@ def splash_release_version():
     global _splash_ver
     if _splash_ver is not None:
         return _splash_ver
+    cands = []
     binpath = shutil.which("splash")
     if binpath:
+        root = os.path.dirname(os.path.realpath(binpath))
+        # app-style installs keep release.json next to the binary; the brew
+        # Cellar layout puts it in the sibling libexec/ instead (splash/<ver>/bin
+        # vs splash/<ver>/libexec) — check both.
+        cands.append(os.path.join(root, "release.json"))
+        cands.append(os.path.join(os.path.dirname(root), "libexec", "release.json"))
+    # brew layout fallback (splash installed via the incoai tap)
+    home = os.path.expanduser("~/Library/Application Support/Splash/app/current")
+    cands.append(os.path.join(home, "release.json"))
+    for p in cands:
         try:
-            root = os.path.dirname(os.path.realpath(binpath))
-            v = json.load(open(os.path.join(root, "release.json"))).get("version")
+            with open(p) as f:
+                v = json.load(f).get("version")
             if v:
                 _splash_ver = str(v)
                 return _splash_ver
         except Exception:
-            pass
-    # brew layout fallback (splash installed via the incoai tap)
-    home = os.path.expanduser("~/Library/Application Support/Splash/app/current")
-    try:
-        v = json.load(open(os.path.join(home, "release.json"))).get("version")
-        if v:
-            _splash_ver = str(v)
-    except Exception:
-        pass
+            continue
     return None
 
 
