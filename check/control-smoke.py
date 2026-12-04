@@ -181,6 +181,52 @@ def main():
     check("round trip argv restored", d2["ProgramArguments"] == plistlib.loads(original)["ProgramArguments"])
     check("round trip q4 parked again", KQ4 in d2["profiles"] and K27 not in d2["profiles"])
 
+    # ── bootstrap race: EIO on the first attempts, success later ──
+    # launchd tears the label down asynchronously after bootout, so the very
+    # next bootstrap can fail with "5: Input/output error" (2026-12-04: the
+    # engine was left dead). The retry loop must ride it out, and a bootstrap
+    # that never lands must still restore the previous plist.
+    calls.clear()
+    attempts = {"n": 0}
+
+    def flaky_launchctl(args, timeout=30):
+        calls.append(args)
+        if args[0] == "bootstrap":
+            attempts["n"] += 1
+            if attempts["n"] <= 2:
+                return 1, "Bootstrap failed: 5: Input/output error"
+        return 0, ""
+
+    serve._launchctl = flaky_launchctl
+    r = None
+    try:
+        # after the round trip the parked key is the deterministic one, not
+        # the hand-written "q4-35b" (server-derived key is the contract)
+        r = serve.splash_switch(KQ4)
+    finally:
+        serve._launchctl = real
+    check("switch survives the bootstrap EIO race",
+          r["ok"] is True and r["active"] == KQ4 and r["port"] == "8001", str(r))
+    check("bootstrap retried until it landed",
+          [c[0] for c in calls] == ["bootout", "bootstrap", "bootstrap", "bootstrap"], str(calls))
+    check("no .bak after retried success", not os.path.exists(plist_path + ".bak"))
+    post_race = open(plist_path, "rb").read()  # q4 active now
+
+    calls.clear()
+    serve._launchctl = lambda args, timeout=30: (
+        (0, "") if args[0] == "bootout" else (1, "Bootstrap failed: 5: Input/output error"))
+    r = None
+    try:
+        r = serve.splash_switch(K27)
+    finally:
+        serve._launchctl = real
+    check("persistent bootstrap failure aborts + restores the plist",
+          r["ok"] is False and "bootstrap" in r.get("error", "")
+          and plistlib.loads(open(plist_path, "rb").read()) == plistlib.loads(post_race), str(r))
+    check("no stray .bak after persistent failure", not os.path.exists(plist_path + ".bak"))
+    with open(plist_path, "wb") as f:
+        f.write(original)  # restore for the guard-rails section
+
     # ── guard rails ──
     # "already active": a parked profile whose model == the live model
     # (only reachable via hand-edited plist; the UI hides the active chip)

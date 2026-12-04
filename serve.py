@@ -441,16 +441,26 @@ def splash_switch(target):
         _write_plist(path, pl)               # parses before it writes
         label = st["label"]
 
-    # launchctl (no lock: bootout/bootstrap take seconds)
+    # launchctl (no lock: bootout/bootstrap take seconds). bootout returns
+    # while launchd is still tearing the label down; an immediate bootstrap
+    # of the same label then fails with errno 5 (Input/output error) —
+    # observed 2026-12-04, it left the engine dead. A failed bootstrap is a
+    # no-op, so retry with a short backoff until launchd's teardown loses.
     code, out = _launchctl(["bootout", _uid_domain(label)])
     if code != 0:
         _restore_plist(path, backup)
         log("switch aborted — bootout failed (%s), previous profile restored" % out)
         return {"ok": False, "error": "bootout: %s" % out}
-    code, out = _launchctl(["bootstrap", "gui/%d" % os.getuid(), path])
+    tries = 5
+    for attempt in range(1, tries + 1):
+        code, out = _launchctl(["bootstrap", "gui/%d" % os.getuid(), path])
+        if code == 0 or attempt == tries:
+            break
+        log("bootstrap attempt %d/%d failed (%s), retrying" % (attempt, tries, out))
+        time.sleep(1.0)
     if code != 0:
         _restore_plist(path, backup)
-        log("switch aborted — bootstrap failed (%s), previous profile restored" % out)
+        log("switch aborted — bootstrap failed after %d tries (%s), previous profile restored" % (tries, out))
         return {"ok": False, "error": "bootstrap: %s" % out}
     try:
         os.unlink(backup)
