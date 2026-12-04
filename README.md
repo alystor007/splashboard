@@ -7,18 +7,16 @@ install.
 
 ![splashboard — mockup, simulated data](media/mockup.gif)
 
-**Engine** — decode tok/s, lanes/queue, KV cache, latency, one card per
-in-flight request (click a name to rename it). From splash `GET /status`,
-1 s poll. The engine API has no client identity — per-request is exact,
-per-session is inferred from start order + your labels.
+**Engine** — what splash is doing right now: decode speed, lanes, KV
+cache, latency, and one card per running request — click a name to
+rename it. Updated every second from splash's `/status`.
 
-**Engine control** — on a Mac where the splash LaunchAgent is found (its
-plist carries a `profiles` dict of parked model/port/memory/context sets),
-**profile chips** switch models: clicking a parked chip swaps the plist
-and restarts the engine on the new port; **`⟳ restart`** (red on purpose —
-it kills running requests) relaunches the current one. The collapsible
-**ENGINE** label at the bottom carries the **splash engine version**
-(from the install's `release.json`).
+**Engine control** — if the splash LaunchAgent is on the Mac, the header
+gains model chips and a restart button. Click a parked chip to switch
+models — the engine restarts on its new port and the page follows on its
+own. **⟳ restart** relaunches the current model; it is red on purpose
+because it kills running requests. The **ENGINE** line at the bottom
+shows the splash version.
 
 **System** — GPU/CPU/RAM, memory bandwidth, power, ANE, thermals & fans.
 From `mactop` via the sidecar's `/sys`, 2 s poll.
@@ -120,25 +118,22 @@ To create it from scratch, save this as
 All plist env vars go in the `EnvironmentVariables` dict, then `bootout`
 + `bootstrap` to reload.
 
-### Engine control (splash LaunchAgent on this Mac)
+### Engine control
 
-When the sidecar finds the splash LaunchAgent in
-`~/Library/LaunchAgents` (signature: `ProgramArguments` = splash binary +
-`serve`; the label is read from the plist itself — nothing hardcoded),
-`/sys` carries a `splash` block: `version` (from the install's
-`release.json`), the active `port`/`model`, and `profiles` — one entry
-per parked profile (and the active one under its deterministic key). The
-header renders those as chips + a `⟳ restart` button.
+The sidecar looks for the splash LaunchAgent in `~/Library/LaunchAgents`.
+It identifies splash by its program arguments, not its name, so the
+plist's label can be anything. When found, `/sys` carries a `splash`
+block: the engine version, the active model + port, and every parked
+profile. The dashboard turns that into the header chips and the
+`⟳ restart` button.
 
 - **Restart** — `POST /control {"action":"restart"}` →
   `launchctl kickstart -k gui/<uid>/<label>`. Same model, no file edit.
 - **Switch** — `POST /control {"action":"switch","profile":KEY}` →
-  the model-specific argv (`--model --port --max-memory
-  --max-context`) is moved into the plist's `profiles` dict under the
-  outgoing model's key, the target profile's flags are spliced into
-  `ProgramArguments`, then `bootout` + `bootstrap` (launchd re-reads the
-  file; `kickstart` alone would keep the old args). The page re-points
-  its `/status` endpoint at the new port from `/sys` — no reload.
+  trades the model flags between the plist's `ProgramArguments` and its
+  `profiles` dict, then `bootout` + `bootstrap` so launchd re-reads the
+  file (`kickstart` alone would keep the old args). The page re-points
+  its `/status` at the new port from `/sys` — no reload.
 
 Safety: the previous plist content is copied to `<plist>.bak` before any
 edit and restored if either launchctl step fails; the new argv must
